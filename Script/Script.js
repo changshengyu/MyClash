@@ -51,11 +51,14 @@ const prefixRules = [
   'DOMAIN,prts.maa.plus,DIRECT',
   // 私有网络直连
   'RULE-SET,private,直连',
+  'RULE-SET,private_ip,直连,no-resolve',
 
   // 国内直连
   'RULE-SET,geolocation-cn,直连',
   'RULE-SET,games_cn,直连', // 已包含 steam 下载域名
+  'RULE-SET,games_download_cn,直连',
   'RULE-SET,synology,直连',
+  'RULE-SET,nvidia_cn,直连',
   'RULE-SET,apple_cn,直连',
   'RULE-SET,microsoft_cn,直连',
   'DOMAIN,fsend.cn,直连',
@@ -348,11 +351,23 @@ const baseRuleProviders = {
     path: './ruleset/category-games@cn.mrs',
     'path-in-bundle': 'geo/geosite/category-games@cn.mrs',
   },
+  games_download_cn: {
+    ...ruleProviderCommonDomain,
+    url: `${ruleSetBaseUrl}geosite/category-game-platforms-download@cn.mrs`,
+    path: './ruleset/category-game-platforms-download@cn.mrs',
+    'path-in-bundle': 'geo/geosite/category-game-platforms-download@cn.mrs',
+  },
   synology: {
     ...ruleProviderCommonDomain,
     url: `${ruleSetBaseUrl}geosite/synology.mrs`,
     path: './ruleset/synology.mrs',
     'path-in-bundle': 'geo/geosite/synology.mrs',
+  },
+  nvidia_cn: {
+    ...ruleProviderCommonDomain,
+    url: `${ruleSetBaseUrl}geosite/nvidia@cn.mrs`,
+    path: './ruleset/nvidia@cn.mrs',
+    'path-in-bundle': 'geo/geosite/nvidia@cn.mrs',
   },
   apple_cn: {
     ...ruleProviderCommonDomain,
@@ -1671,6 +1686,7 @@ function main(config) {
     'RULE-SET,private_ip,直连',
     ...functionalIpRules,
     `MATCH,${ruleOptionsEnable.极简国内外分流模式 ? '默认代理' : '漏网之鱼'}`,
+    'NETWORK,UDP,REJECT',
   ];
 
   newConfig['mixed-port'] = 7890;
