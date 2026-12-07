@@ -49,11 +49,13 @@ jobs:
           git remote add upstream https://github.com/AIsouler/MyClash.git
           git fetch upstream main
           # 同一处出现冲突时优先采用上游版本，随后重新添加个人规则
-          concord_files=(
+          custom_files=(
+            Script/Script.js Script/mihomoScript.js
             Script/concordScript.js Script/concordScriptLite.js
+            Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml
             Config/concordConfig.yaml Config/concordConfigLite.yaml
           )
-          restore_concord() {
+          restore_custom() {
             local file="$1" source
             for source in upstream/main "$BEFORE_SHA"; do
               if git cat-file -e "$source:$file"; then
@@ -70,8 +72,8 @@ jobs:
             conflicts=$(git diff --name-only --diff-filter=U)
             [[ -n "$conflicts" ]] || exit 1
             while IFS= read -r file; do
-              case " ${concord_files[*]} " in
-                *" $file "*) restore_concord "$file" ;;
+              case " ${custom_files[*]} " in
+                *" $file "*) restore_custom "$file" ;;
                 *) echo "::error::需要人工处理的合并冲突: $file"; exit 1 ;;
               esac
             done <<< "$conflicts"
@@ -79,9 +81,9 @@ jobs:
           fi
 
           # 即使上游没有新提交，也恢复此前被旧工作流删除的文件。
-          for file in "${concord_files[@]}"; do
+          for file in "${custom_files[@]}"; do
             if [[ ! -f "$file" ]]; then
-              restore_concord "$file"
+              restore_custom "$file"
             fi
           done
 
