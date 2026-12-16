@@ -1,0 +1,52 @@
+'use strict';
+
+const { withOptions } = require('../lib/options');
+
+// 单独维护本仓库的故障转移用例，避免同步上游 Smart 测试时被覆盖。
+function runRegionalFallbackTests(h, api, fx, script) {
+  h.section('集成测试 · 地区故障转移');
+  const smartModes = script.meta.smart ? [true, false] : [false];
+  for (const smart of smartModes) {
+    for (const auto of [true, false]) {
+      const options = { 生成地区自动选择组: auto };
+      if (script.meta.smart) options.生成地区智能选择组 = smart;
+      h.test(`内置和扩展地区保持订阅顺序（自动选择=${auto}，Smart=${smart}）`, () =>
+        withOptions(api, options, () => {
+          const sub = fx.minimalSubscription();
+          sub.proxies.push(...['香港 Z', '德国 Z', '德国 A', '其他线路'].map((name) => ({ ...sub.proxies[0], name })));
+          const groups = api.main(sub)['proxy-groups'];
+          const byName = new Map(groups.map((group) => [group.name, group]));
+          h.assertEqual(byName.size, groups.length, '策略组名称不能重复');
+          for (const [region, nodes] of [
+            ['香港', ['🇭🇰 香港 A', '🇭🇰 香港 Z']],
+            ['德国', ['🇩🇪 德国 Z', '🇩🇪 德国 A']],
+          ]) {
+            const choices = [];
+            for (const [suffix, type, enabled] of [
+              ['自动选择', 'url-test', auto],
+              ['智能选择', 'smart', smart],
+              ['故障转移', 'fallback', auto],
+            ]) {
+              const name = `${region}-${suffix}`;
+              const group = byName.get(name);
+              h.assertEqual(!!group, enabled, name);
+              if (!enabled) continue;
+              h.assertEqual(group.type, type, name);
+              h.assertDeep(group.proxies, nodes, name);
+              if (type !== 'fallback') choices.push(name);
+            }
+            choices.push(...nodes);
+            if (auto) choices.push(`${region}-故障转移`);
+            h.assertDeep(byName.get(region).proxies, choices, region);
+          }
+          for (const name of ['高倍率节点', '其他节点']) {
+            h.assert(byName.has(name), `缺少测试分组 ${name}`);
+            h.assert(!byName.has(`${name}-故障转移`), `${name} 不应生成故障转移组`);
+          }
+        }),
+      );
+    }
+  }
+}
+
+module.exports = { runRegionalFallbackTests };

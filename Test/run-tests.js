@@ -5,6 +5,7 @@ const { Harness } = require('./lib/harness');
 const fx = require('./lib/fixtures');
 const { runUnitTests } = require('./suites/unit');
 const { runIntegrationTests } = require('./suites/integration');
+const { runRegionalFallbackTests } = require('./suites/regional-fallback');
 const { runQuickJSChecks } = require('./lib/quickjs-check');
 const { NODE_TEST_SCRIPTS } = require('./lib/scripts');
 
@@ -50,6 +51,7 @@ async function main() {
 
       runUnitTests(h, api);
       runIntegrationTests(h, api, fx, loadScript, script);
+      runRegionalFallbackTests(h, api, fx, script);
       printDemo(api, script.label, script.meta);
 
       const s = h.summary();

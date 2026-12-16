@@ -221,26 +221,26 @@ jobs:
               return text[:match.start('body')] + body + text[match.end('body'):]
 
           def apply_js_fallback(text, path):
-              # 只修改 createRegionGroup 内开启自动选择时的返回值，保留上游其余逻辑。
-              start = text.index('function createRegionGroup(')
-              end = text.index('\n}', start)
-              body = text[start:end]
-              original = '    return [\n'
-              updated = '    const groups = [\n'
-              finish = '    ];\n'
-              fallback = """    if (regionDefinitions.some((region) => region.name === name)) {
-                const fallbackName = `${name}-故障转移`;
-                groups[0].proxies.push(fallbackName);
-                groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
-              }
-              return groups;
-          """
-              if fallback in body and updated in body:
+              # 在两个内核共用的调用点追加故障转移，不改写上游的自动选择 / Smart 分支。
+              original = '    .flatMap((r) => createRegionGroup(r.name, r.icon, regionGroups[r.name]));'
+              updated = """    .flatMap((r) => {
+                const proxies = regionGroups[r.name];
+                const groups = createRegionGroup(r.name, r.icon, proxies);
+                if (ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes(r)) {
+                  const fallbackName = `${r.name}-故障转移`;
+                  groups[0].proxies.push(fallbackName);
+                  groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
+                }
+                return groups;
+              });"""
+              # 旧版 mihomo 已在 createRegionGroup 内追加故障转移，重放历史合并时无需再加。
+              if updated in text or ('const fallbackName = `${name}-故障转移`;' in text
+                                     and 'groups[0].proxies.push(fallbackName);' in text
+                                     and "type: 'fallback', name: fallbackName, proxies" in text):
                   return text
-              if body.count(original) != 1 or body.count(finish) != 1 or '${name}-故障转移' in body:
-                  raise ValueError(f'{path}: 地区策略组生成逻辑已变化，无法添加故障转移')
-              body = body.replace(original, updated).replace(finish, finish + fallback)
-              return text[:start] + body + text[end:]
+              if text.count(original) != 1 or '-故障转移`' in text:
+                  raise ValueError(f'{path}: 无法确定地区组的唯一生成位置，拒绝重复添加故障转移')
+              return text.replace(original, updated)
 
           def get_block(text, key, path):
               m = re.search(r'(?m)^' + re.escape(key) + r':[ \t]*(?:\r?\n|$)', text)
@@ -431,10 +431,11 @@ jobs:
               finish = anchor.start() + m.end('expr')
               return text[:begin] + expr + text[finish:]
 
-          def add_region_fallbacks(text, path):
+          def add_region_children(text, path):
               start, end = get_block(text, 'proxy-groups', path)
               block = text[start:end]
-              # 国家/地区使用大写地区码锚点；倍率、家宽、其他节点使用独立的小写锚点。
+              smart = bool(re.search(r'(?m)^group_common_smart:', text))
+              # 只处理大写地区码，保留倍率、家宽和其他节点的上游配置。
               auto_group = re.compile(
                   r"(?m)^(?P<indent> *)- name: '(?P<region>[^'\n]+)-自动选择'\n"
                   r"(?P<merge> +<<: \[\*group_common_auto, \*[A-Z]{2}_filter\])$"
@@ -443,20 +444,34 @@ jobs:
               if not matches:
                   raise ValueError(f'{path}: 缺少地区自动选择组')
               for m in reversed(matches):
-                  name = m['region']
-                  fallback = f'{name}-故障转移'
-                  if f"- name: '{fallback}'" not in block:
-                      group = f"\n{m['indent']}- name: '{fallback}'\n{m['merge']}\n{m['indent']}  type: fallback"
-                      block = block[:m.end()] + group + block[m.end():]
-                  old = f"proxies: ['{name}-自动选择']"
-                  new = f"proxies: ['{name}-自动选择', '{fallback}']"
-                  block = block.replace(old, new)
+                  name, indent, merge = m['region'], m['indent'], m['merge']
+                  auto = f"'{name}-自动选择'"
+                  fallback = f"'{name}-故障转移'"
+                  children = [auto]
+                  pos = m.end()
+                  if smart:
+                      choice = f"'{name}-智能选择'"
+                      children.append(choice)
+                      smart_group = f"\n{indent}- name: {choice}\n{merge.replace('*group_common_auto', '*group_common_smart')}"
+                      if f'- name: {choice}' not in block:
+                          block = block[:pos] + smart_group + block[pos:]
+                      if block.startswith(smart_group, pos):
+                          pos += len(smart_group)
+                  children.append(fallback)
+                  if f'- name: {fallback}' not in block:
+                      group = f"\n{indent}- name: {fallback}\n{merge}\n{indent}  type: fallback"
+                      block = block[:pos] + group + block[pos:]
+                  # 只补充已知的子组，保留列表中其他手动选项。
+                  pattern = rf"(?m)^( +proxies: \[){re.escape(auto)}(?:, '{re.escape(name)}-(?:智能选择|故障转移)')*(?=,|\])"
+                  block, count = re.subn(pattern, lambda match: match[1] + ', '.join(children), block)
+                  if count != 1:
+                      raise ValueError(f'{path}: 无法确定 {name} 的唯一子组列表')
               return text[:start] + block + text[end:]
 
           def apply_yaml_regions(text, path):
               text = insert_filters(text, path)
               text = insert_proxy_groups(text, path)
-              text = add_region_fallbacks(text, path)
+              text = add_region_children(text, path)
               text = update_region_group_icons(text, path)
               text = insert_to_region_lists(text, path)
               text = extend_other_exclude_filter(text, path)
@@ -513,17 +528,20 @@ jobs:
                   if not isinstance(group, dict):
                       raise SystemExit(f'{path}: proxy-groups 项目不是映射')
                   for name in group.get('proxies', []):
-                      if isinstance(name, str) and (name.endswith(('-自动选择', '-故障转移')) or name in names):
+                      if isinstance(name, str) and name.endswith(('-自动选择', '-智能选择', '-故障转移')):
                           if name not in names:
                               raise SystemExit(f'{path}: 引用了不存在的策略组: {name}')
               by_name = {g['name']: g for g in groups}
               region_filters = [v['filter'] for k, v in data.items() if re.fullmatch(r'[A-Z]{2}_filter', k)]
+              children = [('自动选择', 'url-test'), ('故障转移', 'fallback')]
+              if 'group_common_smart' in data:
+                  children.insert(1, ('智能选择', 'smart'))
               for region_filter in region_filters:
                   parents = [g for g in groups if g.get('type') == 'select' and g.get('filter') == region_filter]
                   if len(parents) != 1:
                       raise SystemExit(f'{path}: 每个地区应有一个手动组: {region_filter}')
                   parent = parents[0]
-                  for suffix, kind in (('自动选择', 'url-test'), ('故障转移', 'fallback')):
+                  for suffix, kind in children:
                       name = f"{parent['name']}-{suffix}"
                       child = by_name.get(name, {})
                       if (parent['proxies'].count(name) != 1 or child.get('type') != kind
@@ -533,7 +551,7 @@ jobs:
               rules = data.get('rules')
               if not isinstance(rules, list):
                   raise SystemExit(f'{path}: 缺少 rules 列表')
-              for rule in ('DOMAIN-SUFFIX,yuchsh.top,DIRECT', 'DOMAIN,prts.maa.plus,DIRECT'):
+              for rule in ('DOMAIN-SUFFIX,yuchsh.top,DIRECT', 'DOMAIN,prts.maa.plus,DIRECT', 'DOMAIN-SUFFIX,lumina.lumina00001.com,DIRECT'):
                   if rules.count(rule) != 1:
                       raise SystemExit(f'{path}: DIRECT 规则必须且只出现一次: {rule}')
               print(f'{path}: YAML 解析、策略组引用和 DIRECT 规则检查通过')

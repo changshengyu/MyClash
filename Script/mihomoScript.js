@@ -1115,7 +1115,7 @@ function createRegionGroup(name, icon, proxies) {
 
   if (generateRegionAutoSelectEnabled) {
     const urlTestName = `${name}-自动选择`;
-    const groups = [
+    return [
       {
         ...selectBaseOption,
         name,
@@ -1129,12 +1129,6 @@ function createRegionGroup(name, icon, proxies) {
         proxies,
       },
     ];
-    if (regionDefinitions.some((region) => region.name === name)) {
-      const fallbackName = `${name}-故障转移`;
-      groups[0].proxies.push(fallbackName);
-      groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
-    }
-    return groups;
   }
   return [
     {
@@ -1182,7 +1176,16 @@ function buildRegionGroups(filteredProxies, customProxies) {
         (generateRateGroupEnabled || !rateRegionDefinitions.includes(r)) &&
         (generateHomeGroupEnabled || !homeRegionDefinitions.includes(r)),
     )
-    .flatMap((r) => createRegionGroup(r.name, r.icon, regionGroups[r.name]));
+    .flatMap((r) => {
+      const proxies = regionGroups[r.name];
+      const groups = createRegionGroup(r.name, r.icon, proxies);
+      if (ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes(r)) {
+        const fallbackName = `${r.name}-故障转移`;
+        groups[0].proxies.push(fallbackName);
+        groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
+      }
+      return groups;
+    });
 
   if (otherProxies.length > 0) {
     generatedRegionGroups.push(...createRegionGroup('其他节点', `${iconBaseUrl}WorldMap.svg`, otherProxies));
