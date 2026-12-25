@@ -2,7 +2,7 @@
 
 对应代码：`buildDnsAndHostsConfig()`。
 
-四个脚本这段逻辑只有一处差别：`Script/Script.js` 与 `Script/concordScriptLite.js` 完全相同；`Script/concordScript.js` 与 `Script/mihomoScript.js` 在「非极简模式且开启 FCM」时会多一条 `rule-set:googlefcm`（多出来的 `minimalModeEnabled` 只服务于这个开关）。
+四个脚本这段逻辑只有一处差别：`Script/mihomoScriptLite.js` 与 `Script/concordScriptLite.js` 完全相同；`Script/concordScript.js` 与 `Script/mihomoScript.js` 在「非极简模式且开启 FCM」时会多一条 `rule-set:googlefcm`（多出来的 `minimalModeEnabled` 只服务于这个开关）。
 
 图里三个词：
 
@@ -40,7 +40,7 @@ flowchart TD
     Q2 -. 怎么判 .-> LS1
     Q3 -. 怎么判 .-> LS1
 
-    G --> H["收集私有 DNS<br/>nameserver + psn 合并<br/>去掉 # 后缀 → 去空值<br/>再剔掉公共 DNS<br/>和本地监听地址"]
+    G --> H["收集私有 DNS<br/>nameserver + psn 合并<br/>去掉 # 后缀 → 去空值<br/>再剔掉公共 DNS、回环地址<br/>和本地监听地址"]
     H --> I["逐条看 policy 条目"]
     I --> P1{"键命中某个节点域名？"}
     P1 -->|否| P5["看下一条"]
@@ -68,3 +68,4 @@ flowchart TD
 1. 改写判定（①②③）看的是「改写前」的节点域名；后面 policy、fake-ip-filter 的匹配看的是「改写后」的节点域名。
 2. policy 条目里只要有一条 DNS 指向本地监听，整条丢弃——新配置里没有那个监听了。
 3. 输出的 `hosts` 是脚本里写死的固定映射；订阅给的那份 `hosts` 只用来改写 server，不会复制进新配置。
+4. `nameserver-policy` 除固定条目外，还会把各已启用分流组的域名规则集按 `rule-set:<规则集名>` 写入（值为 `foreignDns` 的代理后缀替换为该分流组名），位置在 `rule-set:cn` 之前；分流组开关关闭或开启极简国内外分流模式时不写入，IP 规则集、包含直连节点的分流组与拒绝类分流组（AdBlock）不写入。

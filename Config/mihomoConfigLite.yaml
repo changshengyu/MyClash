@@ -12,8 +12,8 @@ proxy_providers_common:
     type: http,
     interval: 86400,
     proxy: DIRECT,
-    exclude-type: 'DIRECT|REJECT|REMATCH',
-    health-check: { enable: true, url: https://www.apple.com/library/test/success.html, interval: 600, lazy: true },
+    exclude-type: 'direct|reject|rematch|dns',
+    health-check: { enable: true, url: https://captive.apple.com, interval: 600, lazy: true },
   }
 
 # 全局过滤节点
@@ -91,7 +91,6 @@ dns:
   nameserver-policy:
     '*': 'system'
     'rule-set:private': 'system'
-    'rule-set:douyin': ['180.184.1.1#DIRECT', '180.184.2.2#DIRECT']
     'rule-set:cn': *chinaDNS
   direct-nameserver: *chinaDNS
   direct-nameserver-follow-policy: true
@@ -102,12 +101,6 @@ hosts:
 
   # 解决谷歌商店无法下载的问题
   'services.googleapis.cn': 'services.googleapis.com'
-
-  # 屏蔽哔哩哔哩PCDN，解决访问视频卡顿/直播问题
-  '+.mcdn.bilivideo.com': ['0.0.0.0']
-  '+.mcdn.bilivideo.cn': ['0.0.0.0']
-  '+.edge.mountaintoys.cn': ['0.0.0.0']
-  '+.h2.smtcdns.net': ['0.0.0.0']
 
 ntp:
   enable: true
@@ -247,11 +240,6 @@ rule-providers:
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/cn.mrs'
     path: './ruleset/cn.mrs'
     path-in-bundle: 'geo/geosite/cn.mrs'
-  douyin:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/douyin.mrs'
-    path: './ruleset/douyin.mrs'
-    path-in-bundle: 'geo/geosite/douyin.mrs'
 
 # --- 策略组 (Proxy Groups) ---
 
@@ -262,7 +250,7 @@ group_common_select:
     timeout: 5000,
     max-failed-times: 3,
     empty-fallback: REJECT,
-    url: 'https://www.apple.com/library/test/success.html',
+    url: 'https://captive.apple.com',
   }
 
 group_common_auto:
@@ -272,16 +260,16 @@ group_common_auto:
     timeout: 5000,
     max-failed-times: 3,
     empty-fallback: REJECT,
-    url: 'https://www.apple.com/library/test/success.html',
+    url: 'https://captive.apple.com',
     lazy: true,
-    tolerance: 50,
+    tolerance: 30,
     include-all: true,
-    exclude-type: 'DIRECT',
+    exclude-type: 'direct',
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Auto.svg',
     hidden: true,
   }
 
-# 通用代理节点组
+# 通用策略组成员列表
 proxies_default:
   &proxies_default {
     proxies:
@@ -355,7 +343,7 @@ proxies_direct:
 
 proxies_reject: &proxies_reject { proxies: ['REJECT', 'REJECT-DROP', 'PASS'] }
 
-# 地区过滤器正则表达式定义
+# 节点过滤器正则表达式定义
 HK_filter: &HK_filter { filter: '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong)' }
 JP_filter: &JP_filter { filter: '(?i)(🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan)' }
 US_filter:
@@ -414,7 +402,7 @@ IE_filter: &IE_filter
   exclude-filter: '(?i)(到期|已用|总量|流量|剩余|过期|有效期|订阅|套餐|客服|官网|通知|公告|充值|续费|工单|重置|更新订阅|expire|traffic|subscription)'
 low_filter:
   &low_filter {
-    filter: '(?i)(^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0)|^(?!.*(?:客户端|软件)).*下载|低倍|免费|实验性|(?<![A-Za-z])free(?![A-Za-z]))',
+    filter: '(?i)(^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0(?!\.))|^(?!.*(?:客户端|软件)).*下载|低倍|实验性|(?<![A-Za-z])free(?![A-Za-z]))',
   }
 high_filter:
   &high_filter {
@@ -426,7 +414,7 @@ exclude_filter:
     exclude-filter: '(?i)(🇭🇰|香港|(?<![A-Za-z])HKG?(?![A-Za-z])|hong\s*kong|🇯🇵|日本|东京|大阪|京都|(?<![A-Za-z])JPN?(?![A-Za-z])|japan|🇺🇸|美国|纽约|洛杉矶|旧金山|芝加哥|休斯顿|迈阿密|西雅图|波士顿|华盛顿|拉斯维加斯|圣何塞|(?<![A-Za-z])USA?(?![A-Za-z])|america|united\s*states|🇸🇬|新加坡|狮城|(?<![A-Za-z])SGP?(?![A-Za-z])|singapore|🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan|🇩🇪|德国|德國|法兰克福|法蘭克福|柏林|慕尼黑|Germany|Frankfurt|Berlin|Munich|Nuremberg|Dusseldorf|(?<![A-Za-z0-9])(?:DE|DEU)(?![A-Za-z0-9])|🇳🇱|荷兰|荷蘭|阿姆斯特丹|鹿特丹|Netherlands|Holland|Amsterdam|Rotterdam|(?<![A-Za-z0-9])(?:NL|NLD)(?![A-Za-z0-9])|🇬🇧|英国|英國|伦敦|倫敦|曼彻斯特|United\s*Kingdom|Great\s*Britain|Britain|England|London|Manchester|(?<![A-Za-z0-9])(?:GB|GBR|UK)(?![A-Za-z0-9])|🇫🇷|法国|法國|巴黎|马赛|馬賽|France|Paris|Marseille|(?<![A-Za-z0-9])(?:FR|FRA)(?![A-Za-z0-9])|🇰🇷|韩国|韓國|首尔|首爾|釜山|South\s*Korea|Korea|Seoul|Busan|(?<![A-Za-z0-9])(?:KR|KOR)(?![A-Za-z0-9])|🇨🇦|加拿大|多伦多|多倫多|温哥华|溫哥華|Canada|Toronto|Vancouver|Montreal|(?<![A-Za-z0-9])(?:CA|CAN)(?![A-Za-z0-9])|🇦🇺|澳大利亚|澳大利亞|澳洲|悉尼|墨尔本|墨爾本|Australia|Sydney|Melbourne|Brisbane|(?<![A-Za-z0-9])(?:AU|AUS)(?![A-Za-z0-9])|🇨🇭|瑞士|苏黎世|蘇黎世|日内瓦|日內瓦|Switzerland|Zurich|Geneva|(?<![A-Za-z0-9])(?:CH|CHE)(?![A-Za-z0-9])|🇸🇪|瑞典|斯德哥尔摩|斯德哥爾摩|Sweden|Stockholm|(?<![A-Za-z0-9])(?:SE|SWE)(?![A-Za-z0-9])|🇫🇮|芬兰|芬蘭|赫尔辛基|赫爾辛基|Finland|Helsinki|(?<![A-Za-z0-9])(?:FI|FIN)(?![A-Za-z0-9])|🇵🇱|波兰|波蘭|华沙|華沙|Poland|Warsaw|Krakow|(?<![A-Za-z0-9])(?:PL|POL)(?![A-Za-z0-9])|🇮🇹|意大利|罗马|羅馬|米兰|米蘭|Italy|Rome|Milan|(?<![A-Za-z0-9])(?:IT|ITA)(?![A-Za-z0-9])|🇪🇸|西班牙|马德里|馬德里|巴塞罗那|巴塞羅那|Spain|Madrid|Barcelona|(?<![A-Za-z0-9])(?:ES|ESP)(?![A-Za-z0-9])|🇮🇳|印度|孟买|孟買|新德里|India|Mumbai|New\s*Delhi|Bangalore|(?<![A-Za-z0-9])(?:IN|IND)(?![A-Za-z0-9])|🇳🇴|挪威|奥斯陆|奧斯陸|Norway|Oslo|(?<![A-Za-z0-9])(?:NO|NOR)(?![A-Za-z0-9])|🇮🇪|爱尔兰|愛爾蘭|都柏林|Ireland|Dublin|(?<![A-Za-z0-9])(?:IE|IRL)(?![A-Za-z0-9]))',
   }
 
-# 定义分流策略组
+# 定义策略组（基础 / 分流 / 节点）
 proxy-groups:
   - name: '默认代理'
     <<: *group_common_select
@@ -465,7 +453,7 @@ proxy-groups:
   - name: '手动选择'
     <<: *group_common_select
     include-all: true
-    exclude-type: 'DIRECT'
+    exclude-type: 'direct'
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Static.svg'
 
   - name: '自动选择'
@@ -501,7 +489,7 @@ proxy-groups:
     proxies: ['🇨🇳 直连 | 双栈', '🇨🇳 直连 | IPv4优先', '🇨🇳 直连 | IPv6优先', '🇨🇳 直连 | 仅IPv4', '🇨🇳 直连 | 仅IPv6']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/China.svg'
 
-  # 定义地区策略组
+  # 定义节点策略组（地区 / 倍率 / 家宽 / 其他）
   - name: '香港'
     <<: [*group_common_select, *HK_filter]
     include-all: true
@@ -744,7 +732,7 @@ proxy-groups:
   - name: '其他节点'
     <<: [*group_common_select, *exclude_filter]
     include-all: true
-    exclude-type: 'DIRECT'
+    exclude-type: 'direct'
     proxies: ['其他节点-自动选择']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/WorldMap.svg'
   - name: '其他节点-自动选择'
@@ -771,9 +759,6 @@ rules:
   - RULE-SET,nvidia_cn,直连
   - RULE-SET,apple_cn,直连
   - RULE-SET,microsoft_cn,直连
-  - DOMAIN,fsend.cn,直连
-  - DOMAIN,international-gfe.download.nvidia.com,直连
-  - DOMAIN-SUFFIX,ctaiot.com,直连
 
   # 禁用国外 QUIC 流量（默认不启用，如果想启用请删除前面的#号注释）
   # - AND,((NETWORK,UDP),(DST-PORT,443),(NOT,((OR,((RULE-SET,cn),(RULE-SET,cn_ip,no-resolve)))))),REJECT
