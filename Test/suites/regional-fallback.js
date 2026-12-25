@@ -5,6 +5,36 @@ const { withOptions } = require('../lib/options');
 // 单独维护本仓库的故障转移用例，避免同步上游 Smart 测试时被覆盖。
 function runRegionalFallbackTests(h, api, fx, script) {
   h.section('集成测试 · 地区故障转移');
+  h.test('默认保留地区故障转移与三条唯一的 DIRECT 规则', () => {
+    const sub = fx.minimalSubscription();
+    sub.proxies.push({ ...sub.proxies[0], name: '德国 Z' }, { ...sub.proxies[0], name: '香港 家宽 01' });
+    const out = api.main(sub);
+    const groups = new Map(out['proxy-groups'].map((g) => [g.name, g]));
+    for (const region of ['香港', '德国']) {
+      const fallback = `${region}-故障转移`;
+      const parent = groups.get(region);
+      h.assertEqual(parent.proxies.at(-1), fallback, '故障转移应在手动节点之后');
+      h.assertEqual(parent.proxies.filter((name) => name === fallback).length, 1, fallback);
+      h.assertEqual(groups.get(fallback).type, 'fallback', fallback);
+      h.assert(groups.get('默认代理').proxies.includes(region), region);
+      if (script.meta.smart && api.ruleOptionsEnable.生成地区自动选择组 === undefined) {
+        h.assertEqual(parent.proxies[0], `${region}-智能选择`, '新版 Concord 默认优先 Smart');
+        h.assert(!groups.has(`${region}-自动选择`), '不应默认恢复已移除的自动选择组');
+      }
+    }
+    h.assert(groups.has('家宽节点') && !groups.has('家宽节点-故障转移'), '家宽组应沿用上游逻辑');
+    for (const rule of [
+      'DOMAIN-SUFFIX,yuchsh.top,DIRECT',
+      'DOMAIN,prts.maa.plus,DIRECT',
+      'DOMAIN-SUFFIX,lumina.lumina00001.com,DIRECT',
+    ]) {
+      h.assertEqual(out.rules.filter((item) => item === rule).length, 1, rule);
+    }
+  });
+
+  // 过渡版本同时提供 Smart 与自动选择，顺序由上游决定，集成测试另行校验默认首项。
+  const defaultHK = api.main(fx.minimalSubscription())['proxy-groups'].find((g) => g.name === '香港');
+  const smartBeforeAuto = defaultHK.proxies[0] === '香港-智能选择' && defaultHK.proxies[1] === '香港-自动选择';
   const smartModes = script.meta.smart ? [true, false] : [false];
   for (const smart of smartModes) {
     for (const auto of [true, false]) {
@@ -35,6 +65,7 @@ function runRegionalFallbackTests(h, api, fx, script) {
               h.assertDeep(group.proxies, nodes, name);
               if (type !== 'fallback') choices.push(name);
             }
+            if (smart && auto && smartBeforeAuto) choices.reverse();
             choices.push(...nodes);
             if (auto) choices.push(`${region}-故障转移`);
             h.assertDeep(byName.get(region).proxies, choices, region);

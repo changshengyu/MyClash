@@ -55,10 +55,13 @@ jobs:
             Config/mihomoConfig.yaml Config/mihomoConfigLite.yaml
             Config/concordConfig.yaml Config/concordConfigLite.yaml
           )
+          if git cat-file -e upstream/main:Script/mihomoScriptLite.js 2>/dev/null; then
+            custom_files+=(Script/mihomoScriptLite.js)
+          fi
           restore_custom() {
             local file="$1" source
             for source in upstream/main "$BEFORE_SHA"; do
-              if git cat-file -e "$source:$file"; then
+              if git cat-file -e "$source:$file" 2>/dev/null; then
                 git restore --source="$source" --staged --worktree -- "$file"
                 return
               fi
@@ -220,27 +223,94 @@ jobs:
                       body += new_object
               return text[:match.start('body')] + body + text[match.end('body'):]
 
-          def apply_js_fallback(text, path):
-              # 在两个内核共用的调用点追加故障转移，不改写上游的自动选择 / Smart 分支。
-              original = '    .flatMap((r) => createRegionGroup(r.name, r.icon, regionGroups[r.name]));'
-              updated = """    .flatMap((r) => {
-                const proxies = regionGroups[r.name];
-                const groups = createRegionGroup(r.name, r.icon, proxies);
-                if (ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes(r)) {
-                  const fallbackName = `${r.name}-故障转移`;
-                  groups[0].proxies.push(fallbackName);
-                  groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
-                }
-                return groups;
-              });"""
-              # 旧版 mihomo 已在 createRegionGroup 内追加故障转移，重放历史合并时无需再加。
-              if updated in text or ('const fallbackName = `${name}-故障转移`;' in text
-                                     and 'groups[0].proxies.push(fallbackName);' in text
-                                     and "type: 'fallback', name: fallbackName, proxies" in text):
+          def enable_extra_regions(text, path):
+              # 新版把未声明的开关当作关闭。只给实际存在的扩展地区补默认值，保留显式 false。
+              if not re.search(r'\bBoolean\(\s*ruleOptionsEnable\[\w+\.name\]\s*\)', text):
                   return text
-              if text.count(original) != 1 or '-故障转移`' in text:
-                  raise ValueError(f'{path}: 无法确定地区组的唯一生成位置，拒绝重复添加故障转移')
-              return text.replace(original, updated)
+              opts = list(re.finditer(r'(?ms)^const ruleOptionsEnable\s*=\s*\{\n(.*?)^\};', text))
+              defs = re.search(r'(?ms)^const regionDefinitions\s*=\s*\[(.*?)^\];', text)
+              if len(opts) != 1 or not defs:
+                  raise ValueError(f'{path}: 不能唯一定位地区开关和定义')
+              opt = opts[0]
+              additions = []
+              for r in REGIONS.values():
+                  name = r['name']
+                  if not re.search(rf"""\bname\s*:\s*['"]{name}['"]""", defs[1]):
+                      continue
+                  if not re.search(rf"""(?m)^\s*['"]?{name}['"]?\s*:""", opt[1]):
+                      additions.append(f'  {name}: true,\n')
+              return text[:opt.end(1)] + ''.join(additions) + text[opt.end(1):]
+
+
+          def apply_js_fallback(text, path):
+              # 限定在地区/节点定义链，允许 Prettier 折行、尾逗号；不碰“其他节点”的独立调用。
+              chains = list(re.finditer(
+                  r'(?m)^ +const generated(?:Region|Node)Groups\s*=\s*all(?:Region|NodeGroup)Definitions\s*'
+                  r'\.filter\([^;]*?\)\s*(?=\.flatMap\()', text,
+              ))
+              sites = list(re.finditer(
+                  r'(?m)^([ \t]*)(?P<call>\.flatMap\(\s*\((r|nodeGroupDef)\)\s*=>\s*'
+                  r'(create(?:Region|Node)Group\s*\([^;{}]*?\)|\{[^;]*;[\s\S]*?^\1\})\s*,?\s*\);)',
+                  text,
+              ))
+              if len(sites) != 1 or len(chains) != 1 or chains[0].end() != sites[0].start('call'):
+                  raise ValueError(f'{path}: 地区定义链 {len(chains)} 处，flatMap 候选 {len(sites)} 处，需唯一且相邻')
+              site = sites[0]
+              indent, _, var, body = site.groups()
+              factory, table = ('createRegionGroup', 'regionGroups') if var == 'r' else ('createNodeGroup', 'proxyNamesByNodeGroup')
+              if len(re.findall(rf'(?m)^function {factory}\s*\(', text)) != 1:
+                  raise ValueError(f'{path}: 缺少唯一的 {factory} 定义')
+
+              def compact(code):
+                  return re.sub(r',(?=[)}])', '', re.sub(r'\s+', '', code.replace('"', "'")))
+
+              count = text.count('-故障转移`')
+              source = f'{table}[{var}.name]'
+              original = f'{factory}({var}.name, {var}.icon, {source})'
+              # 历史 mihomo 是在工厂内部添加，仍要求完整且只有一份。
+              if var == 'r' and count == 1 and 'const fallbackName = `${name}-故障转移`;' in text:
+                  factory_body = re.search(r'(?ms)^function createRegionGroup\(.*?^\}', text)
+                  if factory_body and compact(body) == compact(original) and all(part in compact(factory_body[0]) for part in (
+                          'constfallbackName=`${name}-故障转移`;', 'groups[0].proxies.push(fallbackName);',
+                          "type:'fallback',name:fallbackName,proxies")):
+                      return text
+              has_auto = bool(re.search(r'(?m)^const urlTestBaseOption\s*=', text))
+              if has_auto and 'ruleOptionsEnable.生成地区自动选择组' in text:
+                  guard = f'ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes({var})'
+                  extra = ''
+                  base = 'urlTestBaseOption'
+              elif (var == 'nodeGroupDef' and 'const smartBaseOption =' in text
+                    and 'ruleOptionsEnable.生成地区智能选择组' in text):
+                  # 新 Concord 默认仅 Smart + 故障转移。兼容显式 true/false 的旧地区开关。
+                  guard = f'regionDefinitions.includes({var}) && ruleOptionsEnable.生成地区自动选择组 !== false'
+                  extra = """        const options = { ...smartBaseOption, icon: `${iconBaseUrl}Auto.svg` };
+                  groups[0].proxies = [...groups[0].proxies];
+                  if (ruleOptionsEnable.生成地区自动选择组) {
+                    const autoName = `${nodeGroupDef.name}-自动选择`;
+                    groups[0].proxies.unshift(autoName);
+                    groups.splice(1, 0, { ...options, type: 'url-test', name: autoName, proxies });
+                  }
+          """
+                  base = 'options'
+              else:
+                  raise ValueError(f'{path}: 未识别的地区策略模板')
+              fallback = '`${' + var + '.name}-故障转移`'
+              updated = f"""{{
+                const proxies = {source};
+                const groups = {factory}({var}.name, {var}.icon, proxies);
+                if ({guard}) {{
+          {extra}        const fallbackName = {fallback};
+                  groups[0].proxies.push(fallbackName);
+                  groups.push({{ ...{base}, type: 'fallback', name: fallbackName, proxies }});
+                }}
+                return groups;
+              }}"""
+              if count == 1 and compact(body) == compact(updated):
+                  return text
+              if count or compact(body) != compact(original):
+                  raise ValueError(f'{path}: {factory} 参数异常或存在不完整/重复的故障转移代码')
+              return text[:site.start()] + f'{indent}.flatMap(({var}) => {updated});' + text[site.end():]
+
 
           def get_block(text, key, path):
               m = re.search(r'(?m)^' + re.escape(key) + r':[ \t]*(?:\r?\n|$)', text)
@@ -432,40 +502,64 @@ jobs:
               return text[:begin] + expr + text[finish:]
 
           def add_region_children(text, path):
+              smart = bool(re.search(r'(?m)^group_common_smart:', text))
+              if smart and not re.search(r'(?m)^group_common_auto:', text):
+                  # 新 Concord 已删除 auto 锚点，合并后旧的自定义组和 fallback 仍在引用它。
+                  # 复用同版 mihomo 的测速参数，不把 Smart 专属选项带入 url-test。
+                  peer = path.with_name(path.name.replace('concordConfig', 'mihomoConfig'))
+                  template = peer.read_text(encoding='utf-8')
+                  auto = re.search(r'(?ms)^group_common_auto:\s*&group_common_auto\s*\{.*?^  \}', template)
+                  if not auto or 'type: url-test' not in auto[0]:
+                      raise ValueError(f'{path}: 未找到可复用的 group_common_auto')
+                  pos = re.search(r'(?m)^group_common_smart:', text).start()
+                  text = text[:pos] + auto[0] + '\n\n' + text[pos:]
+
               start, end = get_block(text, 'proxy-groups', path)
               block = text[start:end]
-              smart = bool(re.search(r'(?m)^group_common_smart:', text))
-              # 只处理大写地区码，保留倍率、家宽和其他节点的上游配置。
-              auto_group = re.compile(
-                  r"(?m)^(?P<indent> *)- name: '(?P<region>[^'\n]+)-自动选择'\n"
-                  r"(?P<merge> +<<: \[\*group_common_auto, \*[A-Z]{2}_filter\])$"
+              # 仅处理带大写两字母筛选器的父组，不依赖 auto 子组仍存在或位于首位。
+              parent = re.compile(
+                  r"(?m)^(?P<indent> *)- name: '(?P<region>[^'\n]+)'\n"
+                  r" +<<: \[\*group_common_select, \*(?P<key>[A-Z]{2}_filter)\]\n"
               )
-              matches = list(auto_group.finditer(block))
+              matches = list(parent.finditer(block))
               if not matches:
-                  raise ValueError(f'{path}: 缺少地区自动选择组')
+                  raise ValueError(f'{path}: 缺少地区手动选择组')
+              smart_first = smart and bool(re.search(r"proxies: \['[^'\n]+-智能选择'", block))
+              order = ['自动选择']
+              if smart:
+                  order.insert(0 if smart_first else 1, '智能选择')
+              order.append('故障转移')
               for m in reversed(matches):
-                  name, indent, merge = m['region'], m['indent'], m['merge']
-                  auto = f"'{name}-自动选择'"
-                  fallback = f"'{name}-故障转移'"
-                  children = [auto]
-                  pos = m.end()
-                  if smart:
-                      choice = f"'{name}-智能选择'"
-                      children.append(choice)
-                      smart_group = f"\n{indent}- name: {choice}\n{merge.replace('*group_common_auto', '*group_common_smart')}"
-                      if f'- name: {choice}' not in block:
-                          block = block[:pos] + smart_group + block[pos:]
-                      if block.startswith(smart_group, pos):
-                          pos += len(smart_group)
-                  children.append(fallback)
-                  if f'- name: {fallback}' not in block:
-                      group = f"\n{indent}- name: {fallback}\n{merge}\n{indent}  type: fallback"
-                      block = block[:pos] + group + block[pos:]
-                  # 只补充已知的子组，保留列表中其他手动选项。
-                  pattern = rf"(?m)^( +proxies: \[){re.escape(auto)}(?:, '{re.escape(name)}-(?:智能选择|故障转移)')*(?=,|\])"
-                  block, count = re.subn(pattern, lambda match: match[1] + ', '.join(children), block)
-                  if count != 1:
-                      raise ValueError(f'{path}: 无法确定 {name} 的唯一子组列表')
+                  indent, region, key = m.groups()
+                  following = re.search(r'(?m)^' + indent + r'- name:', block[m.end():])
+                  stop = m.end() + following.start() if following else len(block)
+                  section = block[m.end():stop]
+                  lists = list(re.finditer(r'(?m)^ +proxies: \[([^\]\n]*)\]', section))
+                  if len(lists) != 1:
+                      raise ValueError(f'{path}: 无法确定 {region} 的唯一子组列表')
+                  choices = lists[0]
+                  names = [f'{region}-{suffix}' for suffix in order]
+                  # 只重建列表开头连续的地区子组，手动选项（可含逗号）原样保留。
+                  prefix = re.match(
+                      rf"(?:'{re.escape(region)}-(?:自动选择|智能选择|故障转移)'(?:, *|$))+", choices[1],
+                  )
+                  if not prefix:
+                      raise ValueError(f'{path}: {region} 子组列表结构未知')
+                  rest = choices[1][prefix.end():]
+                  values = ', '.join(f"'{name}'" for name in names) + (', ' + rest if rest else '')
+                  section = section[:choices.start(1)] + values + section[choices.end(1):]
+                  missing = []
+                  for suffix, name in zip(order, names):
+                      if f"- name: '{name}'" in block:
+                          continue
+                      kind = 'smart' if suffix == '智能选择' else 'auto'
+                      missing.extend([f"{indent}- name: '{name}'",
+                                      f"{indent}  <<: [*group_common_{kind}, *{key}]"])
+                      if suffix == '故障转移':
+                          missing.append(f'{indent}  type: fallback')
+                  if missing:
+                      section = section.rstrip('\n') + '\n' + '\n'.join(missing) + '\n'
+                  block = block[:m.end()] + section + block[stop:]
               return text[:start] + block + text[end:]
 
           def apply_yaml_regions(text, path):
@@ -487,7 +581,7 @@ jobs:
               try:
                   if path.suffix.lower() == '.js':
                       after = apply_js_regions(apply_direct_js(before, path), path)
-                      after = apply_js_fallback(after, path)
+                      after = apply_js_fallback(enable_extra_regions(after, path), path)
                   else:
                       after = apply_yaml_regions(apply_direct_yaml(before, path), path)
               except ValueError as e:
@@ -556,6 +650,8 @@ jobs:
                       raise SystemExit(f'{path}: DIRECT 规则必须且只出现一次: {rule}')
               print(f'{path}: YAML 解析、策略组引用和 DIRECT 规则检查通过')
           PY
+          "$RUNNER_TEMP/myclash-verify/bin/python" Test/test_sync.py
+          node Test/run-tests.js --node
           git diff --check
 
       - name: Commit and push if changed
