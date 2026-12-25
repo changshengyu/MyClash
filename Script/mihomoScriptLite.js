@@ -49,6 +49,22 @@ const ruleOptionsEnable = {
   代理IPV4优先: false, // 是否将订阅节点统一为 IPv4 优先（与“代理IPV6优先”同时开启时不生效）
   代理IPV6优先: false, // 是否将订阅节点统一为 IPv6 优先（与“代理IPV4优先”同时开启时不生效）
   链式代理: false, // 是否启用链式代理（自定义节点作为落地节点，经“链式中转”策略组中转）
+  德国: true,
+  荷兰: true,
+  英国: true,
+  法国: true,
+  韩国: true,
+  加拿大: true,
+  澳大利亚: true,
+  瑞士: true,
+  瑞典: true,
+  芬兰: true,
+  波兰: true,
+  意大利: true,
+  西班牙: true,
+  印度: true,
+  挪威: true,
+  爱尔兰: true,
 };
 
 // 定义前置规则
@@ -840,9 +856,16 @@ function buildNodeGroups(filteredProxies, customProxies) {
 
   const generatedNodeGroups = allNodeGroupDefinitions
     .filter((nodeGroupDef) => proxyNamesByNodeGroup[nodeGroupDef.name].length > 0 && isNodeGroupEnabled(nodeGroupDef))
-    .flatMap((nodeGroupDef) =>
-      createNodeGroup(nodeGroupDef.name, nodeGroupDef.icon, proxyNamesByNodeGroup[nodeGroupDef.name]),
-    );
+    .flatMap((nodeGroupDef) => {
+      const proxies = proxyNamesByNodeGroup[nodeGroupDef.name];
+      const groups = createNodeGroup(nodeGroupDef.name, nodeGroupDef.icon, proxies);
+      if (ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes(nodeGroupDef)) {
+        const fallbackName = `${nodeGroupDef.name}-故障转移`;
+        groups[0].proxies.push(fallbackName);
+        groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
+      }
+      return groups;
+    });
 
   if (otherProxyNames.length > 0) {
     generatedNodeGroups.push(...createNodeGroup('其他节点', `${iconBaseUrl}WorldMap.svg`, otherProxyNames));
