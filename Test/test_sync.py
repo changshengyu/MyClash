@@ -42,6 +42,30 @@ function buildNodeGroups() {
 """
 
 
+UNIFIED_TABLE = """const nodeGroupDefinitions = [
+  {
+    name: '香港',
+    type: 'region',
+    regex: /香港/i,
+  },
+  {
+    name: lowRateGroupName,
+    type: 'rate',
+    regex: /低倍/i,
+  },
+  {
+    name: homeGroupName,
+    type: 'home',
+    regex: /家宽/i,
+  },
+];"""
+
+
+def unified(source):
+    return source.replace('const regionDefinitions = [\n];', UNIFIED_TABLE).replace(
+        'allNodeGroupDefinitions', 'nodeGroupDefinitions')
+
+
 class SyncTest(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
@@ -88,6 +112,50 @@ class SyncTest(unittest.TestCase):
                 self.js.write_text(bad)
                 self.apply(fail=True)
                 self.assertEqual(self.js.read_text(), bad)
+
+    def test_unified_fresh_and_renamed(self):
+        for table, param in [('nodeGroupDefinitions', 'nodeGroupDef'), ('groupsByType', 'entry')]:
+            with self.subTest(table=table):
+                self.js.write_text(unified(CONCORD).replace('nodeGroupDefinitions', table)
+                                   .replace('nodeGroupDef', param))
+                self.apply()
+                body = self.js.read_text()
+                self.assertEqual(body.count("type: 'region'"), 3)
+                self.assertIn(f"{param}.type === 'region'", body)
+                self.assertIn("name: '德国',\n    type: 'region',", body)
+                self.assertLess(body.index("name: '德国'"), body.index('name: lowRateGroupName'))
+                self.assertIn(UNIFIED_TABLE[UNIFIED_TABLE.index('    name: lowRateGroupName'):], body)
+                self.assertEqual(body.count('韩国: false,'), 1)
+                self.assertNotIn('韩国: true,', body)
+                self.assertNotIn('regionDefinitions', body)
+                self.apply()
+                self.assertEqual(body, self.js.read_text())
+
+    def test_unified_partial_merge_and_subset(self):
+        self.js.write_text(CONCORD)
+        self.apply()
+        # 模拟 Git 保留原有扩展地区和故障转移，只合入新版的内置节点定义。
+        old = self.js.read_text()
+        entries = old.split('const regionDefinitions = [\n')[1].split('];')[0]
+        merged = unified(old.replace(entries, '')).replace('  {\n    name: lowRateGroupName',
+                                                            entries + '  {\n    name: lowRateGroupName')
+        self.js.write_text(merged)
+        self.apply('DE')
+        body = self.js.read_text()
+        self.assertNotIn('regionDefinitions.includes', body)
+        self.assertIn("nodeGroupDef.type === 'region'", body)
+        self.assertEqual(body.count('-故障转移`'), 1)
+        self.assertEqual(body.count("type: 'region'"), 3)
+        self.assertNotIn('荷兰', body)
+        self.apply('DE')
+        self.assertEqual(body, self.js.read_text())
+
+    def test_unified_rejects_ambiguous_or_conflicting_definitions(self):
+        source = unified(CONCORD)
+        for bad in (source + UNIFIED_TABLE, source.replace('name: homeGroupName', "name: '德国'")):
+            self.js.write_text(bad)
+            self.apply(fail=True)
+            self.assertEqual(self.js.read_text(), bad)
 
     def test_smart_first_and_missing_auto_anchor(self):
         # 模拟两次上游调整，保留已有的手动选项和孤立的 fallback 子组。

@@ -5,6 +5,32 @@ const { withOptions } = require('../lib/options');
 // 单独维护本仓库的故障转移用例，避免同步上游 Smart 测试时被覆盖。
 function runRegionalFallbackTests(h, api, fx, script) {
   h.section('集成测试 · 地区故障转移');
+  h.test('16 个扩展地区均可独立匹配，保留原有韩国开关和非地区组', () => {
+    const regions = '德国 荷兰 英国 法国 韩国 加拿大 澳大利亚 瑞士 瑞典 芬兰 波兰 意大利 西班牙 印度 挪威 爱尔兰'.split(
+      ' ',
+    );
+    h.assertEqual(api.ruleOptionsEnable.韩国, !script.meta.regions.includes('韩国'), '韩国开关默认值');
+    withOptions(api, { 韩国: true }, () => {
+      const sub = fx.minimalSubscription();
+      for (const name of [...regions, '低倍率节点 0.2x', '高倍率节点 3x', '家宽节点', '其他线路']) {
+        sub.proxies.push({ ...sub.proxies[0], name: name + ' Z' });
+      }
+      const groups = new Map(api.main(sub)['proxy-groups'].map((g) => [g.name, g]));
+      for (const region of regions) {
+        const fallback = region + '-故障转移';
+        h.assertEqual(groups.get(region)?.proxies.at(-1), fallback, region);
+        h.assertEqual(groups.get(fallback)?.type, 'fallback', fallback);
+        h.assert(
+          groups.get(fallback).proxies.some((p) => p.endsWith(region + ' Z')),
+          region,
+        );
+      }
+      for (const name of ['低倍率节点', '高倍率节点', '家宽节点', '其他节点']) {
+        h.assert(groups.has(name) && !groups.has(name + '-故障转移'), name);
+      }
+    });
+  });
+
   h.test('默认保留地区故障转移与三条唯一的 DIRECT 规则', () => {
     const sub = fx.minimalSubscription();
     sub.proxies.push({ ...sub.proxies[0], name: '德国 Z' }, { ...sub.proxies[0], name: '香港 家宽 01' });

@@ -181,16 +181,28 @@ jobs:
                   text = text[:match.end()] + ''.join(f'{indent}- {v}{newline}' for v in missing) + text[match.end():]
               return text
 
-          def apply_js_regions(text: str, path: Path) -> str:
-              match = re.search(r'(?ms)^(?P<indent>[ \t]*)const[ \t]+regionDefinitions[ \t]*=[ \t]*\[(?P<body>.*?)^(?P=indent)\];', text)
-              if not match:
-                  raise ValueError(f'{path}: 未找到 const regionDefinitions = [...]，无法保证地区组正确生成')
+          # 旧版单独保存地区。新版将地区、倍率、家宽合表，按字段识别，不绑定新表的变量名。
+          region_type = re.compile(r"""\btype\s*:\s*['"]region['"]""")
+
+          def find_definitions(text, path):
+              arrays = re.finditer(
+                  r'(?ms)^(?P<indent>[ \t]*)const\s+(?P<name>\w+)\s*=\s*\[[ \t]*\r?\n'
+                  r'(?P<body>.*?)^(?P=indent)\][ \t]*;', text)
+              candidates = [m for m in arrays if m['name'] == 'regionDefinitions' or
+                            (region_type.search(m['body']) and re.search(r'\bregex\s*:', m['body']))]
+              if len(candidates) != 1:
+                  raise ValueError(f'{path}: 找到 {len(candidates)} 张地区定义表，无法唯一定位')
+              return candidates[0]
+
+          def apply_js_regions(text, path, match, unified):
               body = match.group('body')
               newline = '\r\n' if '\r\n' in text else '\n'
               # 旧版本有时把 regex 拆成多行。只替换 regex: 所在行会留下多余 /i,
               # 导致 Node.js 报 Unexpected token '/'；这里按 name 定位整个地区对象，再整体重建。
               # 仅接管本工作流添加的扩展地区，保留上游原生地区对象。
-              for r in selected:
+              # 部分合并会留下缺 type 的旧扩展对象。手动只同步部分地区时，也要迁移已存在的对象。
+              existing_only = [r for r in REGIONS.values() if unified and r not in selected]
+              for r in selected + existing_only:
                   name = re.escape(r['name'])
                   obj_re = re.compile(
                       r'''(?ms)^[ \t]*\{[ \t]*\r?\n[ \t]*name:[ \t]*['"]'''
@@ -201,10 +213,17 @@ jobs:
                       raise ValueError(f'{path}: {r["name"]} 地区对象重复')
                   if not entries and re.search(r'''\bname\s*:\s*['"]''' + name + r'''['"]''', body):
                       raise ValueError(f'{path}: {r["name"]} 已存在但不是标准多行地区对象，拒绝重复写入')
-                  # 写成固定 5 行，彻底替换先前错误正则及遗留的尾部片段。
+                  if entries and re.search(r'\btype\s*:', entries[0][0]) and not region_type.search(entries[0][0]):
+                      raise ValueError(f'{path}: {r["name"]} 与非地区节点策略组重名')
+                  if r in existing_only:
+                      if entries and not region_type.search(entries[0][0]):
+                          pos = entries[0].start() + entries[0][0].index(',') + 1
+                          body = body[:pos] + newline + "    type: 'region'," + body[pos:]
+                      continue
                   new_object = newline.join([
                       '  {',
                       f"    name: '{r['name']}',",
+                      *(["    type: 'region',"] if unified else []),
                       f"    flag: '{r['flag']}',",
                       f"    regex: /{r['js_pattern']}/i,",
                       f"    icon: '{r['icon']}',",
@@ -214,13 +233,17 @@ jobs:
                       existing = entries[0]
                       current = existing.group(0)
                       if (f"/{r['js_pattern']}/i" in current
+                              and (not unified or region_type.search(current))
                               and r['icon'] in current
                               and r['flag'] in current):
                           continue  # 保留已正确配置的 Prettier 格式，避免重复提交
                       body = body[:existing.start()] + new_object + body[existing.end():]
                   else:
-                      # 初次添加时追加到现有地区定义之后。
-                      body += new_object
+                      # 地区置于倍率和家宽之前，避免改变这些组的相对顺序。
+                      non_region = re.search(
+                          r"""(?m)^[ \t]*\{\s*name:[^\n]+\s+type:\s*['"](?!region['"])""", body)
+                      pos = non_region.start() if unified and non_region else len(body)
+                      body = body[:pos] + new_object + body[pos:]
               return text[:match.start('body')] + body + text[match.end('body'):]
 
           def enable_extra_regions(text, path):
@@ -228,28 +251,29 @@ jobs:
               if not re.search(r'\bBoolean\(\s*ruleOptionsEnable\[\w+\.name\]\s*\)', text):
                   return text
               opts = list(re.finditer(r'(?ms)^const ruleOptionsEnable\s*=\s*\{\n(.*?)^\};', text))
-              defs = re.search(r'(?ms)^const regionDefinitions\s*=\s*\[(.*?)^\];', text)
-              if len(opts) != 1 or not defs:
+              defs = find_definitions(text, path)['body']
+              if len(opts) != 1:
                   raise ValueError(f'{path}: 不能唯一定位地区开关和定义')
               opt = opts[0]
               additions = []
               for r in REGIONS.values():
                   name = r['name']
-                  if not re.search(rf"""\bname\s*:\s*['"]{name}['"]""", defs[1]):
+                  if not re.search(rf"""\bname\s*:\s*['"]{name}['"]""", defs):
                       continue
                   if not re.search(rf"""(?m)^\s*['"]?{name}['"]?\s*:""", opt[1]):
                       additions.append(f'  {name}: true,\n')
               return text[:opt.end(1)] + ''.join(additions) + text[opt.end(1):]
 
 
-          def apply_js_fallback(text, path):
+          def apply_js_fallback(text, path, unified, array_name):
               # 限定在地区/节点定义链，允许 Prettier 折行、尾逗号；不碰“其他节点”的独立调用。
+              source_array = re.escape(array_name) if unified else r'all(?:Region|NodeGroup)Definitions'
               chains = list(re.finditer(
-                  r'(?m)^ +const generated(?:Region|Node)Groups\s*=\s*all(?:Region|NodeGroup)Definitions\s*'
+                  rf'(?m)^[ \t]+const\s+\w+\s*=\s*(?P<source>{source_array})\s*'
                   r'\.filter\([^;]*?\)\s*(?=\.flatMap\()', text,
               ))
               sites = list(re.finditer(
-                  r'(?m)^([ \t]*)(?P<call>\.flatMap\(\s*\((r|nodeGroupDef)\)\s*=>\s*'
+                  r'(?m)^([ \t]*)(?P<call>\.flatMap\(\s*\((\w+)\)\s*=>\s*'
                   r'(create(?:Region|Node)Group\s*\([^;{}]*?\)|\{[^;]*;[\s\S]*?^\1\})\s*,?\s*\);)',
                   text,
               ))
@@ -257,7 +281,8 @@ jobs:
                   raise ValueError(f'{path}: 地区定义链 {len(chains)} 处，flatMap 候选 {len(sites)} 处，需唯一且相邻')
               site = sites[0]
               indent, _, var, body = site.groups()
-              factory, table = ('createRegionGroup', 'regionGroups') if var == 'r' else ('createNodeGroup', 'proxyNamesByNodeGroup')
+              legacy = chains[0]['source'] == 'allRegionDefinitions'
+              factory, table = ('createRegionGroup', 'regionGroups') if legacy else ('createNodeGroup', 'proxyNamesByNodeGroup')
               if len(re.findall(rf'(?m)^function {factory}\s*\(', text)) != 1:
                   raise ValueError(f'{path}: 缺少唯一的 {factory} 定义')
 
@@ -268,7 +293,7 @@ jobs:
               source = f'{table}[{var}.name]'
               original = f'{factory}({var}.name, {var}.icon, {source})'
               # 历史 mihomo 是在工厂内部添加，仍要求完整且只有一份。
-              if var == 'r' and count == 1 and 'const fallbackName = `${name}-故障转移`;' in text:
+              if legacy and count == 1 and 'const fallbackName = `${name}-故障转移`;' in text:
                   factory_body = re.search(r'(?ms)^function createRegionGroup\(.*?^\}', text)
                   if factory_body and compact(body) == compact(original) and all(part in compact(factory_body[0]) for part in (
                           'constfallbackName=`${name}-故障转移`;', 'groups[0].proxies.push(fallbackName);',
@@ -279,7 +304,7 @@ jobs:
                   guard = f'ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes({var})'
                   extra = ''
                   base = 'urlTestBaseOption'
-              elif (var == 'nodeGroupDef' and 'const smartBaseOption =' in text
+              elif (not legacy and 'const smartBaseOption =' in text
                     and 'ruleOptionsEnable.生成地区智能选择组' in text):
                   # 新 Concord 默认仅 Smart + 故障转移。兼容显式 true/false 的旧地区开关。
                   guard = f'regionDefinitions.includes({var}) && ruleOptionsEnable.生成地区自动选择组 !== false'
@@ -290,7 +315,7 @@ jobs:
                     groups[0].proxies.unshift(autoName);
                     groups.splice(1, 0, { ...options, type: 'url-test', name: autoName, proxies });
                   }
-          """
+          """.replace('nodeGroupDef.name', var + '.name')
                   base = 'options'
               else:
                   raise ValueError(f'{path}: 未识别的地区策略模板')
@@ -305,9 +330,14 @@ jobs:
                 }}
                 return groups;
               }}"""
+              # 仅当旧补丁完整匹配时迁移，不能全局替换 includes（合表后会误选倍率、家宽）。
+              previous = updated
+              if unified:
+                  updated = updated.replace(f'regionDefinitions.includes({var})', f"{var}.type === 'region'")
               if count == 1 and compact(body) == compact(updated):
                   return text
-              if count or compact(body) != compact(original):
+              migrating = unified and count == 1 and compact(body) == compact(previous)
+              if not migrating and (count or compact(body) != compact(original)):
                   raise ValueError(f'{path}: {factory} 参数异常或存在不完整/重复的故障转移代码')
               return text[:site.start()] + f'{indent}.flatMap(({var}) => {updated});' + text[site.end():]
 
@@ -580,8 +610,11 @@ jobs:
               before = path.read_text(encoding='utf-8')
               try:
                   if path.suffix.lower() == '.js':
-                      after = apply_js_regions(apply_direct_js(before, path), path)
-                      after = apply_js_fallback(enable_extra_regions(after, path), path)
+                      after = apply_direct_js(before, path)
+                      defs = find_definitions(after, path)
+                      unified = bool(region_type.search(defs['body']))
+                      after = apply_js_regions(after, path, defs, unified)
+                      after = apply_js_fallback(enable_extra_regions(after, path), path, unified, defs['name'])
                   else:
                       after = apply_yaml_regions(apply_direct_yaml(before, path), path)
               except ValueError as e:
