@@ -9,7 +9,12 @@ const regions = (selected.length ? selected : Object.keys(settings.regions)).map
 // 单独维护本仓库的故障转移用例，避免同步上游 Smart 测试时被覆盖。
 function runRegionalFallbackTests(h, api, fx, script) {
   h.section('集成测试 · 地区故障转移');
-  const checkDE = regions.includes('德国');
+  // 德国已由上游全量版内置，缺省关闭；仍须覆盖手动开启的场景。
+  const nativeDE = script.meta.regions.includes('德国');
+  const full = script.meta.regions.includes('英国');
+  const configuredDE = full && settings.fullEnabledRegions.includes('DE');
+  const checkDE = regions.includes('德国') || nativeDE || configuredDE;
+  const defaultDE = checkDE && (!nativeDE || configuredDE);
   h.test('所选地区均可独立匹配，保留上游开关和非地区组', () => {
     if (regions.includes('韩国')) {
       h.assertEqual(api.ruleOptionsEnable.韩国, !script.meta.regions.includes('韩国'), '韩国开关默认值');
@@ -43,7 +48,17 @@ function runRegionalFallbackTests(h, api, fx, script) {
     sub.proxies.push({ ...sub.proxies[0], name: '德国 Z' }, { ...sub.proxies[0], name: '香港 家宽 01' });
     const out = api.main(sub);
     const groups = new Map(out['proxy-groups'].map((g) => [g.name, g]));
-    for (const region of checkDE ? ['香港', '德国'] : ['香港']) {
+    if (checkDE) h.assertEqual(api.ruleOptionsEnable.德国, defaultDE, '德国开关默认值');
+    if (!defaultDE) {
+      for (const name of ['德国', '德国-故障转移', '德国-智能选择', '德国-自动选择']) {
+        h.assert(!groups.has(name), `德国未开启时不应生成 ${name}`);
+      }
+      h.assert(
+        groups.get('其他节点').proxies.some((p) => p.endsWith('德国 Z')),
+        '未开启德国时节点应归入其他节点',
+      );
+    }
+    for (const region of defaultDE ? ['香港', '德国'] : ['香港']) {
       const fallback = `${region}-故障转移`;
       const parent = groups.get(region);
       h.assertEqual(parent.proxies.at(-1), fallback, '故障转移应在手动节点之后');
@@ -61,6 +76,20 @@ function runRegionalFallbackTests(h, api, fx, script) {
     }
   });
 
+  if (checkDE) {
+    h.test('手动关闭德国地区后移除全部子组并保留节点', () =>
+      withOptions(api, { 德国: false }, () => {
+        const sub = fx.minimalSubscription();
+        sub.proxies.push({ ...sub.proxies[0], name: '德国 Z' });
+        const groups = new Map(api.main(sub)['proxy-groups'].map((g) => [g.name, g]));
+        for (const name of ['德国', '德国-智能选择', '德国-自动选择', '德国-故障转移']) {
+          h.assert(!groups.has(name), `关闭后不应生成 ${name}`);
+        }
+        h.assert(groups.get('其他节点').proxies.includes('🇩🇪 德国 Z'), '德国节点不应丢失');
+      }),
+    );
+  }
+
   // 过渡版本同时提供 Smart 与自动选择，顺序由上游决定，集成测试另行校验默认首项。
   const defaultHK = api.main(fx.minimalSubscription())['proxy-groups'].find((g) => g.name === '香港');
   const smartBeforeAuto = defaultHK.proxies[0] === '香港-智能选择' && defaultHK.proxies[1] === '香港-自动选择';
@@ -71,6 +100,7 @@ function runRegionalFallbackTests(h, api, fx, script) {
       const smartKey = '生成节点智能选择组' in api.ruleOptionsEnable ? '生成节点智能选择组' : '生成地区智能选择组';
       const options = { [autoKey]: auto };
       if (script.meta.smart) options[smartKey] = smart;
+      if (checkDE) options.德国 = true;
       h.test(`内置和扩展地区保持订阅顺序（自动选择=${auto}，Smart=${smart}）`, () =>
         withOptions(api, options, () => {
           const sub = fx.minimalSubscription();
