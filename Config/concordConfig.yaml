@@ -51,7 +51,7 @@ proxies:
 # --- 基础全局配置 ---
 
 mixed-port: 7890
-allow-lan: true
+allow-lan: false
 ipv6: true
 mode: rule
 log-level: info
@@ -238,10 +238,6 @@ rule-providers:
     <<: *rule_providers_ip
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/twitter.mrs'
     path: './ruleset/twitter_ip.mrs'
-  reddit:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/reddit.mrs'
-    path: './ruleset/reddit.mrs'
   meta:
     <<: *rule_providers_domain
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/meta.mrs'
@@ -250,10 +246,6 @@ rule-providers:
     <<: *rule_providers_ip
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/facebook.mrs'
     path: './ruleset/facebook_ip.mrs'
-  line:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/line.mrs'
-    path: './ruleset/line.mrs'
   netflix:
     <<: *rule_providers_domain
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/netflix.mrs'
@@ -266,10 +258,6 @@ rule-providers:
     <<: *rule_providers_domain
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/category-emby.mrs'
     path: './ruleset/emby.mrs'
-  pikpak:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/pikpak.mrs'
-    path: './ruleset/pikpak.mrs'
   spotify:
     <<: *rule_providers_domain
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/spotify.mrs'
@@ -278,22 +266,6 @@ rule-providers:
     <<: *rule_providers_ip
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geoip/spotify.mrs'
     path: './ruleset/spotify_ip.mrs'
-  cryptocurrency:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/category-cryptocurrency.mrs'
-    path: './ruleset/cryptocurrency.mrs'
-  paypal:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/paypal.mrs'
-    path: './ruleset/paypal.mrs'
-  patreon:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/patreon.mrs'
-    path: './ruleset/patreon.mrs'
-  ehentai:
-    <<: *rule_providers_domain
-    url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/ehentai.mrs'
-    path: './ruleset/ehentai.mrs'
   geolocation-!cn:
     <<: *rule_providers_domain
     url: 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/geolocation-!cn.mrs'
@@ -491,7 +463,7 @@ IE_filter: &IE_filter
   exclude-filter: '(?i)(到期|已用|总量|流量|剩余|过期|有效期|订阅|套餐|客服|官网|通知|公告|充值|续费|工单|重置|更新订阅|expire|traffic|subscription)'
 low_filter:
   &low_filter {
-    filter: '(?i)(^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0(?!\.))|^(?!.*(?:客户端|软件)).*下载|低倍|实验性|(?<![A-Za-z])free(?![A-Za-z]))',
+    filter: '(?i)(^(?!.*(?:剩|期)).*(?:(?<![\d.])0(\.[0-5]|[*×✕✖⨯⨉x倍]))|(?:[*×✕✖⨯⨉x]0(?:\s|$))|^(?!.*(?:客户端|软件)).*下载|低倍|实验性|(?<![A-Za-z])free(?![A-Za-z]))',
   }
 high_filter:
   &high_filter {
@@ -595,17 +567,9 @@ proxy-groups:
     <<: [*group_common_select, *proxies_default]
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Twitter.svg'
 
-  - name: 'Reddit'
-    <<: [*group_common_select, *proxies_default]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Reddit.svg'
-
   - name: 'Meta'
     <<: [*group_common_select, *proxies_default]
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Meta.svg'
-
-  - name: 'Line'
-    <<: [*group_common_select, *proxies_default]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Line.svg'
 
   - name: 'Netflix'
     <<: [*group_common_select, *proxies_default]
@@ -615,33 +579,9 @@ proxy-groups:
     <<: [*group_common_select, *proxies_direct]
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Emby.svg'
 
-  - name: 'PikPak'
-    <<: [*group_common_select, *proxies_direct]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/PikPak.svg'
-
   - name: 'Spotify'
     <<: [*group_common_select, *proxies_direct]
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Spotify.svg'
-
-  - name: 'Crypto'
-    default-selected: '日本'
-    <<: [*group_common_select, *proxies_default]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Bitcoin.svg'
-
-  - name: 'PayPal'
-    default-selected: '美国'
-    <<: [*group_common_select, *proxies_default]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/PayPal.svg'
-
-  - name: 'Patreon'
-    default-selected: '香港'
-    <<: [*group_common_select, *proxies_default]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Patreon.svg'
-
-  - name: 'EHentai'
-    default-selected: '美国'
-    <<: [*group_common_select, *proxies_direct]
-    icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/EHentai.svg'
 
   - name: 'AdBlock'
     <<: [*group_common_select, *proxies_reject]
@@ -662,10 +602,10 @@ proxy-groups:
     include-all: true
     proxies: ['香港-智能选择', '香港-自动选择', '香港-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/HongKong.svg'
-  - name: '香港-自动选择'
-    <<: [*group_common_auto, *HK_filter]
   - name: '香港-智能选择'
     <<: [*group_common_smart, *HK_filter]
+  - name: '香港-自动选择'
+    <<: [*group_common_auto, *HK_filter]
   - name: '香港-故障转移'
     <<: [*group_common_auto, *HK_filter]
     type: fallback
@@ -675,10 +615,10 @@ proxy-groups:
     include-all: true
     proxies: ['日本-智能选择', '日本-自动选择', '日本-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Japan.svg'
-  - name: '日本-自动选择'
-    <<: [*group_common_auto, *JP_filter]
   - name: '日本-智能选择'
     <<: [*group_common_smart, *JP_filter]
+  - name: '日本-自动选择'
+    <<: [*group_common_auto, *JP_filter]
   - name: '日本-故障转移'
     <<: [*group_common_auto, *JP_filter]
     type: fallback
@@ -688,10 +628,10 @@ proxy-groups:
     include-all: true
     proxies: ['美国-智能选择', '美国-自动选择', '美国-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/America.svg'
-  - name: '美国-自动选择'
-    <<: [*group_common_auto, *US_filter]
   - name: '美国-智能选择'
     <<: [*group_common_smart, *US_filter]
+  - name: '美国-自动选择'
+    <<: [*group_common_auto, *US_filter]
   - name: '美国-故障转移'
     <<: [*group_common_auto, *US_filter]
     type: fallback
@@ -701,10 +641,10 @@ proxy-groups:
     include-all: true
     proxies: ['新加坡-智能选择', '新加坡-自动选择', '新加坡-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Singapore.svg'
-  - name: '新加坡-自动选择'
-    <<: [*group_common_auto, *SG_filter]
   - name: '新加坡-智能选择'
     <<: [*group_common_smart, *SG_filter]
+  - name: '新加坡-自动选择'
+    <<: [*group_common_auto, *SG_filter]
   - name: '新加坡-故障转移'
     <<: [*group_common_auto, *SG_filter]
     type: fallback
@@ -714,10 +654,10 @@ proxy-groups:
     include-all: true
     proxies: ['台湾-智能选择', '台湾-自动选择', '台湾-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/Taiwan.svg'
-  - name: '台湾-自动选择'
-    <<: [*group_common_auto, *TW_filter]
   - name: '台湾-智能选择'
     <<: [*group_common_smart, *TW_filter]
+  - name: '台湾-自动选择'
+    <<: [*group_common_auto, *TW_filter]
   - name: '台湾-故障转移'
     <<: [*group_common_auto, *TW_filter]
     type: fallback
@@ -727,10 +667,10 @@ proxy-groups:
     include-all: true
     proxies: ['德国-智能选择', '德国-自动选择', '德国-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg'
-  - name: '德国-自动选择'
-    <<: [*group_common_auto, *DE_filter]
   - name: '德国-智能选择'
     <<: [*group_common_smart, *DE_filter]
+  - name: '德国-自动选择'
+    <<: [*group_common_auto, *DE_filter]
   - name: '德国-故障转移'
     <<: [*group_common_auto, *DE_filter]
     type: fallback
@@ -739,10 +679,10 @@ proxy-groups:
     include-all: true
     proxies: ['荷兰-智能选择', '荷兰-自动选择', '荷兰-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f3-1f1f1.svg'
-  - name: '荷兰-自动选择'
-    <<: [*group_common_auto, *NL_filter]
   - name: '荷兰-智能选择'
     <<: [*group_common_smart, *NL_filter]
+  - name: '荷兰-自动选择'
+    <<: [*group_common_auto, *NL_filter]
   - name: '荷兰-故障转移'
     <<: [*group_common_auto, *NL_filter]
     type: fallback
@@ -751,10 +691,10 @@ proxy-groups:
     include-all: true
     proxies: ['英国-智能选择', '英国-自动选择', '英国-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg'
-  - name: '英国-自动选择'
-    <<: [*group_common_auto, *GB_filter]
   - name: '英国-智能选择'
     <<: [*group_common_smart, *GB_filter]
+  - name: '英国-自动选择'
+    <<: [*group_common_auto, *GB_filter]
   - name: '英国-故障转移'
     <<: [*group_common_auto, *GB_filter]
     type: fallback
@@ -763,10 +703,10 @@ proxy-groups:
     include-all: true
     proxies: ['法国-智能选择', '法国-自动选择', '法国-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1eb-1f1f7.svg'
-  - name: '法国-自动选择'
-    <<: [*group_common_auto, *FR_filter]
   - name: '法国-智能选择'
     <<: [*group_common_smart, *FR_filter]
+  - name: '法国-自动选择'
+    <<: [*group_common_auto, *FR_filter]
   - name: '法国-故障转移'
     <<: [*group_common_auto, *FR_filter]
     type: fallback
@@ -775,10 +715,10 @@ proxy-groups:
     include-all: true
     proxies: ['韩国-智能选择', '韩国-自动选择', '韩国-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f0-1f1f7.svg'
-  - name: '韩国-自动选择'
-    <<: [*group_common_auto, *KR_filter]
   - name: '韩国-智能选择'
     <<: [*group_common_smart, *KR_filter]
+  - name: '韩国-自动选择'
+    <<: [*group_common_auto, *KR_filter]
   - name: '韩国-故障转移'
     <<: [*group_common_auto, *KR_filter]
     type: fallback
@@ -787,10 +727,10 @@ proxy-groups:
     include-all: true
     proxies: ['加拿大-智能选择', '加拿大-自动选择', '加拿大-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e8-1f1e6.svg'
-  - name: '加拿大-自动选择'
-    <<: [*group_common_auto, *CA_filter]
   - name: '加拿大-智能选择'
     <<: [*group_common_smart, *CA_filter]
+  - name: '加拿大-自动选择'
+    <<: [*group_common_auto, *CA_filter]
   - name: '加拿大-故障转移'
     <<: [*group_common_auto, *CA_filter]
     type: fallback
@@ -799,10 +739,10 @@ proxy-groups:
     include-all: true
     proxies: ['澳大利亚-智能选择', '澳大利亚-自动选择', '澳大利亚-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e6-1f1fa.svg'
-  - name: '澳大利亚-自动选择'
-    <<: [*group_common_auto, *AU_filter]
   - name: '澳大利亚-智能选择'
     <<: [*group_common_smart, *AU_filter]
+  - name: '澳大利亚-自动选择'
+    <<: [*group_common_auto, *AU_filter]
   - name: '澳大利亚-故障转移'
     <<: [*group_common_auto, *AU_filter]
     type: fallback
@@ -811,10 +751,10 @@ proxy-groups:
     include-all: true
     proxies: ['瑞士-智能选择', '瑞士-自动选择', '瑞士-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e8-1f1ed.svg'
-  - name: '瑞士-自动选择'
-    <<: [*group_common_auto, *CH_filter]
   - name: '瑞士-智能选择'
     <<: [*group_common_smart, *CH_filter]
+  - name: '瑞士-自动选择'
+    <<: [*group_common_auto, *CH_filter]
   - name: '瑞士-故障转移'
     <<: [*group_common_auto, *CH_filter]
     type: fallback
@@ -823,10 +763,10 @@ proxy-groups:
     include-all: true
     proxies: ['瑞典-智能选择', '瑞典-自动选择', '瑞典-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f8-1f1ea.svg'
-  - name: '瑞典-自动选择'
-    <<: [*group_common_auto, *SE_filter]
   - name: '瑞典-智能选择'
     <<: [*group_common_smart, *SE_filter]
+  - name: '瑞典-自动选择'
+    <<: [*group_common_auto, *SE_filter]
   - name: '瑞典-故障转移'
     <<: [*group_common_auto, *SE_filter]
     type: fallback
@@ -835,10 +775,10 @@ proxy-groups:
     include-all: true
     proxies: ['芬兰-智能选择', '芬兰-自动选择', '芬兰-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1eb-1f1ee.svg'
-  - name: '芬兰-自动选择'
-    <<: [*group_common_auto, *FI_filter]
   - name: '芬兰-智能选择'
     <<: [*group_common_smart, *FI_filter]
+  - name: '芬兰-自动选择'
+    <<: [*group_common_auto, *FI_filter]
   - name: '芬兰-故障转移'
     <<: [*group_common_auto, *FI_filter]
     type: fallback
@@ -847,10 +787,10 @@ proxy-groups:
     include-all: true
     proxies: ['波兰-智能选择', '波兰-自动选择', '波兰-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f5-1f1f1.svg'
-  - name: '波兰-自动选择'
-    <<: [*group_common_auto, *PL_filter]
   - name: '波兰-智能选择'
     <<: [*group_common_smart, *PL_filter]
+  - name: '波兰-自动选择'
+    <<: [*group_common_auto, *PL_filter]
   - name: '波兰-故障转移'
     <<: [*group_common_auto, *PL_filter]
     type: fallback
@@ -859,10 +799,10 @@ proxy-groups:
     include-all: true
     proxies: ['意大利-智能选择', '意大利-自动选择', '意大利-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ee-1f1f9.svg'
-  - name: '意大利-自动选择'
-    <<: [*group_common_auto, *IT_filter]
   - name: '意大利-智能选择'
     <<: [*group_common_smart, *IT_filter]
+  - name: '意大利-自动选择'
+    <<: [*group_common_auto, *IT_filter]
   - name: '意大利-故障转移'
     <<: [*group_common_auto, *IT_filter]
     type: fallback
@@ -871,10 +811,10 @@ proxy-groups:
     include-all: true
     proxies: ['西班牙-智能选择', '西班牙-自动选择', '西班牙-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ea-1f1f8.svg'
-  - name: '西班牙-自动选择'
-    <<: [*group_common_auto, *ES_filter]
   - name: '西班牙-智能选择'
     <<: [*group_common_smart, *ES_filter]
+  - name: '西班牙-自动选择'
+    <<: [*group_common_auto, *ES_filter]
   - name: '西班牙-故障转移'
     <<: [*group_common_auto, *ES_filter]
     type: fallback
@@ -883,10 +823,10 @@ proxy-groups:
     include-all: true
     proxies: ['印度-智能选择', '印度-自动选择', '印度-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ee-1f1f3.svg'
-  - name: '印度-自动选择'
-    <<: [*group_common_auto, *IN_filter]
   - name: '印度-智能选择'
     <<: [*group_common_smart, *IN_filter]
+  - name: '印度-自动选择'
+    <<: [*group_common_auto, *IN_filter]
   - name: '印度-故障转移'
     <<: [*group_common_auto, *IN_filter]
     type: fallback
@@ -895,10 +835,10 @@ proxy-groups:
     include-all: true
     proxies: ['挪威-智能选择', '挪威-自动选择', '挪威-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f3-1f1f4.svg'
-  - name: '挪威-自动选择'
-    <<: [*group_common_auto, *NO_filter]
   - name: '挪威-智能选择'
     <<: [*group_common_smart, *NO_filter]
+  - name: '挪威-自动选择'
+    <<: [*group_common_auto, *NO_filter]
   - name: '挪威-故障转移'
     <<: [*group_common_auto, *NO_filter]
     type: fallback
@@ -907,10 +847,10 @@ proxy-groups:
     include-all: true
     proxies: ['爱尔兰-智能选择', '爱尔兰-自动选择', '爱尔兰-故障转移']
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ee-1f1ea.svg'
-  - name: '爱尔兰-自动选择'
-    <<: [*group_common_auto, *IE_filter]
   - name: '爱尔兰-智能选择'
     <<: [*group_common_smart, *IE_filter]
+  - name: '爱尔兰-自动选择'
+    <<: [*group_common_auto, *IE_filter]
   - name: '爱尔兰-故障转移'
     <<: [*group_common_auto, *IE_filter]
     type: fallback
@@ -950,9 +890,9 @@ proxy-groups:
 # --- 路由规则 (Rules) ---
 
 rules:
-  - DOMAIN-SUFFIX,lumina.lumina00001.com,DIRECT
-  - DOMAIN-SUFFIX,yuchsh.top,DIRECT
-  - DOMAIN,prts.maa.plus,DIRECT
+  - 'DOMAIN-SUFFIX,lumina.lumina00001.com,DIRECT'
+  - 'DOMAIN-SUFFIX,yuchsh.top,DIRECT'
+  - 'DOMAIN,prts.maa.plus,DIRECT'
   # 广告拦截
   - RULE-SET,category-ads,AdBlock
 
@@ -987,17 +927,20 @@ rules:
   - RULE-SET,steam,Steam
   - RULE-SET,tiktok,TikTok
   - RULE-SET,twitter,Twitter
-  - RULE-SET,reddit,Reddit
   - RULE-SET,meta,Meta
-  - RULE-SET,line,Line
   - RULE-SET,netflix,Netflix
+  - PROCESS-NAME,com.mountains.hills,Emby
+  - PROCESS-NAME,com.hamhub.app,Emby
+  - PROCESS-NAME,com.oumi.utility.media.hub,Emby
+  - PROCESS-NAME,com.feifeiduck.capyplayer,Emby
+  - PROCESS-NAME,com.attempt.afusekt,Emby
+  - PROCESS-NAME,com.hush.yamby,Emby
+  - PROCESS-NAME,com.railux.mobile,Emby
+  - PROCESS-NAME,com.yumilo.player,Emby
+  - PROCESS-NAME,HillsLite.exe,Emby
+  - PROCESS-NAME,HillsPlayer.exe,Emby
   - RULE-SET,emby,Emby
-  - RULE-SET,pikpak,PikPak
   - RULE-SET,spotify,Spotify
-  - RULE-SET,cryptocurrency,Crypto
-  - RULE-SET,paypal,PayPal
-  - RULE-SET,patreon,Patreon
-  - RULE-SET,ehentai,EHentai
   - RULE-SET,geolocation-!cn,默认代理
 
   # IP规则（直连）

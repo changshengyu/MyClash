@@ -148,6 +148,29 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       h.assert(!g.proxies.includes('DNS'), `策略组 ${g.name} 不应包含 dns 节点`);
     }
   });
+  h.test('节点与策略组/内置目标重名 → 抛出明确错误', () => {
+    const cfg = fx.typicalSubscription();
+    cfg.proxies.push({
+      name: '默认代理',
+      type: 'ss',
+      server: 'dup-group.example.com',
+      port: 443,
+      cipher: 'aes-256-gcm',
+      password: 'x',
+    });
+    h.assertThrows(() => api.main(cfg), /节点或策略组名称冲突：.*默认代理/);
+
+    const cfg2 = fx.typicalSubscription();
+    cfg2.proxies.push({
+      name: 'DIRECT',
+      type: 'ss',
+      server: 'dup-builtin.example.com',
+      port: 443,
+      cipher: 'aes-256-gcm',
+      password: 'x',
+    });
+    h.assertThrows(() => api.main(cfg2), /节点或策略组名称冲突：.*DIRECT/);
+  });
   // Concord 不支持 proxies 里的 type: tailscale（会被内核搁置），脚本主动过滤；mihomo 支持该类型故不过滤
   if (script.meta.filterTailscale) {
     h.test('节点过滤：剔除 tailscale 类型节点', () => {
@@ -180,6 +203,34 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     const filtered = out.proxies.find((x) => x.name === '测试节点A');
     h.assert(filtered, '节点 测试节点A 应存在');
     h.assert(!('dialer-proxy' in filtered), '应移除指向已过滤节点的引用');
+  });
+  h.test('dialer-proxy 自引用移除、目标空白 trim', () => {
+    const cfg = fx.minimalSubscription();
+    cfg.proxies.push({
+      name: 'HK 09',
+      type: 'ss',
+      server: 'edge1.example.com',
+      port: 443,
+      cipher: 'aes-256-gcm',
+      password: 'x',
+      'dialer-proxy': 'HK 09',
+    });
+    cfg.proxies.push({
+      name: '🇯🇵 日本 09',
+      type: 'ss',
+      server: 'edge2.example.com',
+      port: 443,
+      cipher: 'aes-256-gcm',
+      password: 'x',
+      'dialer-proxy': ' 日本 B ',
+    });
+    const out = api.main(cfg);
+    const self = out.proxies.find((x) => x.name === '🇭🇰 HK 09');
+    h.assert(self, 'HK 09 应存在');
+    h.assert(!('dialer-proxy' in self), '改名后指向自身的 dialer-proxy 应被移除');
+    const trimmed = out.proxies.find((x) => x.name === '🇯🇵 日本 09');
+    h.assert(trimmed, '日本 09 应存在');
+    h.assertEqual(trimmed['dialer-proxy'], '🇯🇵 日本 B', '带空白的 dialer-proxy 目标应 trim 后解析');
   });
   h.test('标准化后重名节点去重，保留首个且地区组不重复', () => {
     const cfg = fx.minimalSubscription();
@@ -770,6 +821,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     h.assertDeep(out.hosts['doh.pub'], ['1.12.12.12', '120.53.53.53']);
     // 默认 hosts 仍生成（不再包含已移除的 dns.alidns.com/dns.google 等条目）
     h.assertDeep(out.hosts['services.googleapis.cn'], 'services.googleapis.com');
+    h.assertEqual(out['allow-lan'], false, '默认应关闭局域网共享');
   });
 
   // ---------------- 分流组 DNS 策略 ----------------
@@ -995,14 +1047,14 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     }),
   );
   if (!script.meta.smart) {
-    h.test('生成地区自动选择组=false → 无自动选择组', () =>
-      withOptions(api, { 生成地区自动选择组: false }, () => {
+    h.test('生成节点自动选择组=false → 无自动选择组', () =>
+      withOptions(api, { 生成节点自动选择组: false }, () => {
         const out = api.main(fx.minimalSubscription());
         h.assert(!out['proxy-groups'].some((g) => g.name.endsWith('-自动选择')), '不应有自动选择组');
         h.assert(groupByName(out['proxy-groups'], '香港'), '香港组仍应存在');
       }),
     );
-    h.test('生成地区自动选择组=true → 自动选择组排在地区组之后', () => {
+    h.test('生成节点自动选择组=true → 自动选择组排在地区组之后', () => {
       const out = api.main(fx.minimalSubscription());
       const names = out['proxy-groups'].map((g) => g.name);
       const idx = names.indexOf('香港');
@@ -1018,12 +1070,12 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       const out = api.main(fx.minimalSubscription());
       const names = out['proxy-groups'].map((g) => g.name);
       h.assert(!names.includes('自动选择'), '不应生成基础自动选择组');
-      h.assert(!names.some((name) => name.endsWith('-自动选择')), '不应生成地区自动选择组');
+      h.assert(!names.some((name) => name.endsWith('-自动选择')), '不应生成节点自动选择组');
     });
   }
   // Concord 版地区组额外嵌套 Smart 组（type: smart），按脚本能力决定是否注册用例
   if (script.meta.smart) {
-    h.test('生成地区智能选择组=true → Smart 组嵌套进地区组并作为默认选中项', () => {
+    h.test('生成节点智能选择组=true → Smart 组嵌套进地区组并作为默认选中项', () => {
       const out = api.main(fx.minimalSubscription());
       const groups = out['proxy-groups'];
       const names = groups.map((g) => g.name);
@@ -1065,13 +1117,13 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       h.assert(smartNames.length > 0, '应生成 Smart 地区组');
       for (const smartName of smartNames) {
         const baseName = smartName.slice(0, -'-智能选择'.length);
-        const baseGroup = groupByName(groups, baseName);
-        h.assert(baseGroup.proxies.includes(smartName), `${baseName} 应嵌套 ${smartName}`);
-        h.assertEqual(baseGroup.proxies[0], smartName, `${baseName} 应默认选中 ${smartName}`);
+        const group = groupByName(groups, baseName);
+        h.assert(group.proxies.includes(smartName), `${baseName} 应嵌套 ${smartName}`);
+        h.assertEqual(group.proxies[0], smartName, `${baseName} 应默认选中 ${smartName}`);
       }
     });
-    h.test('生成地区智能选择组=false → 不生成 Smart 组且地区组不含 Smart', () =>
-      withOptions(api, { 生成地区智能选择组: false }, () => {
+    h.test('生成节点智能选择组=false → 不生成 Smart 组且地区组不含 Smart', () =>
+      withOptions(api, { 生成节点智能选择组: false }, () => {
         const out = api.main(fx.minimalSubscription());
         h.assert(!out['proxy-groups'].some((g) => g.name.endsWith('-智能选择')), '不应生成 Smart 组');
         h.assert(
@@ -1094,8 +1146,8 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       h.assertEqual(select.proxies[0], '香港-智能选择', 'Smart 组应嵌套在地区组首位');
       h.assert(groupByName(out['proxy-groups'], '香港-智能选择'), 'Smart 组应生成');
     });
-    h.test('隐藏地区手动选择组=true → 地区组与嵌套的 Smart 组均为 hidden', () =>
-      withOptions(api, { 隐藏地区手动选择组: true }, () => {
+    h.test('隐藏节点手动选择组=true → 地区组与嵌套的 Smart 组均为 hidden', () =>
+      withOptions(api, { 隐藏节点手动选择组: true }, () => {
         const out = api.main(fx.minimalSubscription());
         h.assertEqual(groupByName(out['proxy-groups'], '香港').hidden, true, '地区手动选择组应隐藏');
         h.assertEqual(groupByName(out['proxy-groups'], '香港-智能选择').hidden, true, 'Smart 组应隐藏');
@@ -1103,8 +1155,8 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       }),
     );
   }
-  h.test('隐藏地区手动选择组=true → 地区组 hidden', () =>
-    withOptions(api, { 隐藏地区手动选择组: true }, () => {
+  h.test('隐藏节点手动选择组=true → 地区组 hidden', () =>
+    withOptions(api, { 隐藏节点手动选择组: true }, () => {
       const out = api.main(fx.minimalSubscription());
       h.assertEqual(groupByName(out['proxy-groups'], '香港').hidden, true);
     }),
@@ -1239,6 +1291,100 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       withOptions(api, { 韩国: true }, () => {
         out = build();
         h.assert(groupByName(out['proxy-groups'], '韩国').proxies.includes('🇰🇷 韩国 01'), '开启后应生成韩国组');
+      });
+    });
+  }
+  // 新增地区组与默认关闭分流组仅全量版脚本包含
+  if (script.meta.regions.includes('英国')) {
+    h.test('英国/法国/加拿大/澳大利亚/俄罗斯/印度/马来西亚地区组：默认关闭，开启后按节点生成', () => {
+      const regions = [
+        ['英国', '🇬🇧 英国 01', 'uk.example.com'],
+        ['法国', '🇫🇷 法国 01', 'fr.example.com'],
+        ['加拿大', '🇨🇦 加拿大 01', 'ca.example.com'],
+        ['澳大利亚', '🇦🇺 澳大利亚 01', 'au.example.com'],
+        ['俄罗斯', '🇷🇺 俄罗斯 01', 'ru.example.com'],
+        ['印度', '🇮🇳 印度 01', 'in.example.com'],
+        ['马来西亚', '🇲🇾 马来西亚 01', 'my.example.com'],
+      ];
+      const build = () => {
+        const cfg = fx.minimalSubscription();
+        for (const [, name, server] of regions) {
+          cfg.proxies.push({
+            name,
+            type: 'ss',
+            server,
+            port: 443,
+            cipher: 'aes-256-gcm',
+            password: 'x',
+          });
+        }
+        return api.main(cfg);
+      };
+      let out = build();
+      for (const [groupName, nodeName] of regions) {
+        h.assert(!groupByName(out['proxy-groups'], groupName), `默认不应生成${groupName}组`);
+        h.assert(
+          groupByName(out['proxy-groups'], '其他节点').proxies.includes(nodeName),
+          `关闭的${groupName}节点应归入其他节点`,
+        );
+      }
+      withOptions(api, Object.fromEntries(regions.map(([groupName]) => [groupName, true])), () => {
+        out = build();
+        for (const [groupName, nodeName] of regions) {
+          h.assert(
+            groupByName(out['proxy-groups'], groupName).proxies.includes(nodeName),
+            `开启后应生成${groupName}组并包含对应节点`,
+          );
+        }
+      });
+    });
+    h.test('全量版默认关闭分流组：开关与配置块位于默认启用组之后、AdBlock 之前', () => {
+      const disabledGroups = [
+        ['Cloudflare', 'cloudflare', 'Cloudflare'],
+        ['Reddit', 'reddit', 'Reddit'],
+        ['Line', 'line', 'Line'],
+        ['PikPak', 'pikpak', 'PikPak'],
+        ['Crypto', 'cryptocurrency', 'Crypto'],
+        ['PayPal', 'paypal', 'PayPal'],
+        ['EHentai', 'ehentai', 'EHentai'],
+        ['Patreon', 'patreon', 'Patreon'],
+      ];
+      const keys = Object.keys(api.ruleOptionsEnable);
+      const configNames = api.functionalGroupConfigs.map((group) => group.name);
+      for (const [groupName] of disabledGroups) {
+        h.assertEqual(api.ruleOptionsEnable[groupName], false, `${groupName} 应默认关闭`);
+        h.assert(keys.indexOf(groupName) > keys.indexOf('Spotify'), `${groupName} 开关应排在默认启用组之后`);
+        h.assert(keys.indexOf(groupName) < keys.indexOf('AdBlock'), `${groupName} 开关应排在 AdBlock 之前`);
+      }
+      h.assertDeep(
+        configNames.slice(-(disabledGroups.length + 1)),
+        [...disabledGroups.map(([groupName]) => groupName), 'AdBlock'],
+        '默认关闭组的配置块应连续排在默认启用组之后、AdBlock 之前',
+      );
+
+      const out = api.main(fx.minimalSubscription());
+      for (const [groupName, providerName, targetName] of disabledGroups) {
+        h.assert(!groupByName(out['proxy-groups'], groupName), `默认不应生成 ${groupName} 组`);
+        h.assert(!(providerName in out['rule-providers']), `默认不应加载 ${providerName} 规则集`);
+        h.assert(!out.rules.includes(`RULE-SET,${providerName},${targetName}`), `默认不应生成 ${groupName} 规则`);
+        h.assert(!(`rule-set:${providerName}` in out.dns['nameserver-policy']), `默认不应写入 ${groupName} DNS 策略`);
+      }
+      withOptions(api, Object.fromEntries(disabledGroups.map(([groupName]) => [groupName, true])), () => {
+        const enabledOut = api.main(fx.minimalSubscription());
+        for (const [groupName, providerName, targetName] of disabledGroups) {
+          h.assert(groupByName(enabledOut['proxy-groups'], groupName), `开启后应生成 ${groupName} 组`);
+          h.assert(providerName in enabledOut['rule-providers'], `开启后应加载 ${providerName} 规则集`);
+          h.assert(
+            enabledOut.rules.includes(`RULE-SET,${providerName},${targetName}`),
+            `开启后应生成 ${groupName} 规则`,
+          );
+          // PikPak、EHentai 为直连分流组，不写入 nameserver-policy
+          if (groupName === 'PikPak' || groupName === 'EHentai') continue;
+          h.assert(
+            `rule-set:${providerName}` in enabledOut.dns['nameserver-policy'],
+            `开启后应写入 ${groupName} DNS 策略`,
+          );
+        }
       });
     });
   }
@@ -1454,7 +1600,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     h.assert(groupByName(out['proxy-groups'], '默认代理').proxies.includes('自建节点'), '默认代理应含自建节点组');
     h.assert(groupByName(out['proxy-groups'], 'GLOBAL').proxies.includes('自建节点'), 'GLOBAL 应含自建节点组');
 
-    // 手动选择（includeAll 基础组）应含自定义节点
+    // 手动选择（基础组）应含自定义节点
     h.assert(
       groupByName(out['proxy-groups'], '手动选择').proxies.includes('🇭🇰 自建-香港 01 | 中转'),
       '手动选择应含自定义节点',
@@ -1462,6 +1608,15 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
 
     // 自定义节点域名不应进入 fake-ip-filter（不参与 DNS 域名处理）
     h.assert(!out.dns['fake-ip-filter'].includes('custom1.example.com'), '自定义节点域名不应进入 fake-ip-filter');
+  });
+  h.test('自定义节点与策略组同名 → 抛出明确错误', () => {
+    const customApi = loadScript(scriptFile, (code) =>
+      code.replace(
+        'const customProxyConfigs = [];',
+        "const customProxyConfigs = [{ name: 'GLOBAL', type: 'ss', server: 'x.example.com', port: 443, cipher: 'aes-128-gcm', password: 'x' }];",
+      ),
+    );
+    h.assertThrows(() => customApi.main(fx.typicalSubscription()), /节点或策略组名称冲突：.*GLOBAL/);
   });
 
   // ---------------- 链式代理 ----------------
@@ -1473,7 +1628,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     { name: '自建-日本-01', type: 'trojan', server: 'custom3.example.com', port: 443, password: 'x' },
   ];`;
 
-  h.test('未启用链式代理：自定义节点保持自建- 前缀且 dialer-proxy 不被修改', () => {
+  h.test('未启用链式代理：自定义节点保持自建- 前缀且移除 dialer-proxy', () => {
     const customApi = loadScript(scriptFile, (code) =>
       code.replace('const customProxyConfigs = [];', chainCustomInjection),
     );
@@ -1481,10 +1636,9 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     const n = proxyNames(out.proxies);
     h.assert(n.includes('🇭🇰 自建-香港 01 | 中转'), '重名自定义节点应加自建- 前缀');
     h.assert(n.includes('🇯🇵 自建-日本-01'), '自定义节点名称保持不变');
-    h.assertEqual(
-      out.proxies.find((x) => x.name === '🇭🇰 自建-香港 01 | 中转')['dialer-proxy'],
-      '旧中转',
-      '未启用链式代理时 dialer-proxy 应保持不变',
+    h.assert(
+      !('dialer-proxy' in out.proxies.find((x) => x.name === '🇭🇰 自建-香港 01 | 中转')),
+      '未启用链式代理时应移除 dialer-proxy',
     );
     h.assert(!groupByName(out['proxy-groups'], '链式中转'), '不应生成链式中转组');
   });
@@ -1569,6 +1723,19 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     h.assertThrows(() => api.main(fx.emptySubscription()), /未找到任何代理节点/);
     h.assertThrows(() => api.main(fx.allFilteredSubscription()), /未找到任何代理节点/);
   });
+  h.test('缺少或空白 name 的节点被直接过滤，有效节点不受影响', () => {
+    const baseOut = api.main(fx.minimalSubscription());
+    const cfg = fx.minimalSubscription();
+    cfg.proxies.push({ type: 'ss', server: '1.2.3.4', port: 443 });
+    cfg.proxies.push({ name: '   ', type: 'ss', server: '1.2.3.4', port: 443 });
+    cfg.proxies.push(null);
+    const out = api.main(cfg);
+    h.assertEqual(out.proxies.length, baseOut.proxies.length, '有效节点数量应不变');
+    h.assert(!out.proxies.some((p) => typeof p.name !== 'string' || !p.name.trim()), '输出不应包含无效名称的节点');
+  });
+  h.test('全部节点缺少 name → 按无有效节点抛错', () => {
+    h.assertThrows(() => api.main({ proxies: [{ type: 'ss', server: '1.2.3.4', port: 443 }] }), /未找到任何代理节点/);
+  });
 
   // ---------------- 输出结构不变量 ----------------
   h.section('集成测试 · 输出结构不变量');
@@ -1578,29 +1745,40 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       h.assertEqual(typeof value, 'boolean', `ruleOptionsEnable.${name} 应为布尔值`);
     }
 
-    const serviceNames = api.serviceConfigs.map((svc) => svc.name);
-    h.assertEqual(new Set(serviceNames).size, serviceNames.length, 'serviceConfigs 名称不应重复');
-    for (const svc of api.serviceConfigs) {
-      h.assertEqual(typeof api.ruleOptionsEnable[svc.name], 'boolean', `serviceConfigs「${svc.name}」缺少布尔开关`);
-    }
-    for (const nodeGroupDef of api.nodeGroupDefinitions) {
+    const functionalNames = api.functionalGroupConfigs.map((group) => group.name);
+    h.assertEqual(new Set(functionalNames).size, functionalNames.length, 'functionalGroupConfigs 名称不应重复');
+    for (const group of api.functionalGroupConfigs) {
       h.assertEqual(
-        typeof api.ruleOptionsEnable[nodeGroupDef.name],
+        typeof api.ruleOptionsEnable[group.name],
         'boolean',
-        `nodeGroupDefinitions「${nodeGroupDef.name}」缺少布尔开关`,
+        `functionalGroupConfigs「${group.name}」缺少布尔开关`,
       );
     }
-    for (const baseGroup of api.baseGroups) {
-      h.assert(serviceNames.includes(baseGroup.name), `基础策略组「${baseGroup.name}」应包含在 serviceConfigs 中`);
+    for (const group of api.nodeGroupConfigs) {
+      h.assertEqual(
+        typeof api.ruleOptionsEnable[group.name],
+        'boolean',
+        `nodeGroupConfigs「${group.name}」缺少布尔开关`,
+      );
     }
+    const baseNames = api.baseGroupConfigs.map((group) => group.name);
+    const nodeGroupNames = api.nodeGroupConfigs.map((group) => group.name);
+    const expectedServiceNames = [...baseNames, ...functionalNames, ...nodeGroupNames];
 
     if (api.Compatible_With_Bettbox) {
       h.assertEqual(api.Compatible_With_Bettbox.ruleOptionsEnable, true, 'Bettbox 契约应声明 ruleOptionsEnable');
       h.assertDeep(
+        api.serviceConfigs.map((svc) => svc.name),
+        expectedServiceNames,
+        'serviceConfigs 应按基础组、分流组、节点组顺序聚合',
+      );
+      h.assertDeep(
         api.Compatible_With_Bettbox.policyGroupOptions,
-        serviceNames,
+        expectedServiceNames,
         'policyGroupOptions 应与 serviceConfigs 名称及顺序一致',
       );
+    } else {
+      h.assertEqual(api.serviceConfigs, null, 'concord 版不应定义 serviceConfigs');
     }
   });
 
@@ -1612,7 +1790,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
     ]);
     outputs.push([
       '分流组添加所有节点 + 隐藏手动选择组',
-      withOptions(api, { 分流组添加所有节点: true, 隐藏地区手动选择组: true }, () =>
+      withOptions(api, { 分流组添加所有节点: true, 隐藏节点手动选择组: true }, () =>
         api.main(fx.typicalSubscription()),
       ),
     ]);

@@ -56,6 +56,7 @@ const prefixRules = [
   'DOMAIN-SUFFIX,lumina.lumina00001.com,DIRECT',
   'DOMAIN-SUFFIX,yuchsh.top,DIRECT',
   'DOMAIN,prts.maa.plus,DIRECT',
+
   // 私有网络直连
   'RULE-SET,private,DIRECT',
   'RULE-SET,private_ip,DIRECT,no-resolve',
@@ -175,6 +176,7 @@ const regionDefinitions = [
     regex: /🇹🇼|台湾|台北|高雄|(?<![A-Za-z])TWN?(?![A-Za-z])|taiwan/i,
     icon: `${iconBaseUrl}Taiwan.svg`,
   },
+
   {
     name: '德国',
     flag: '🇩🇪',
@@ -193,7 +195,7 @@ const regionDefinitions = [
     name: '英国',
     flag: '🇬🇧',
     regex:
-      /^(?!.*(?:到期|已用|总量|流量|剩余|过期|有效期|订阅|套餐|客服|官网|通知|公告|充值|续费|工单|重置|更新订阅|expire|traffic|subscription)).*(?:🇬🇧|英国|英國|伦敦|倫敦|曼彻斯特|United\s*Kingdom|Great\s*Britain|Britain|England|London|Manchester|(?<![A-Za-z0-9])(?:GB|GBR|UK)(?![A-Za-z0-9]))/i,
+      /^(?!.*(?:到期|已用|总量|流量|剩余|过期|有效期|订阅|套餐|客服|官网|通知|公告|充值|续费|工单|重置|更新订阅|expire|traffic|subscription)).*(?:🇬🇧|英国|英國|伦敦|倫敦|曼彻斯特|United\s*Kingdom|Great\s*Britain|Britain|England|London|Manchester|(?<![A-Za-z])UK(?![A-Za-z])|(?:^|[^\d\s])\s*(?<![A-Za-z])GBR?(?![A-Za-z]))/i,
     icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg',
   },
   {
@@ -757,7 +759,7 @@ function filterAndNormalizeProxies(config) {
 /**
  * 构建地区策略组，可附带自动选择组
  */
-function createRegionGroup(name, icon, proxies) {
+function createUpstreamGroup(name, icon, proxies) {
   const generateRegionAutoSelectEnabled = ruleOptionsEnable.生成地区自动选择组;
   const hideManualSelectGroupEnabled = ruleOptionsEnable.隐藏地区手动选择组;
 
@@ -787,6 +789,19 @@ function createRegionGroup(name, icon, proxies) {
       hidden: hideManualSelectGroupEnabled,
     },
   ];
+}
+// 个人定制由 Custom/build-js.cjs 生成。
+function createRegionGroup(name, icon, proxies) {
+  const groups = createUpstreamGroup(name, icon, proxies);
+  if (!regionDefinitions.some((entry) => entry.name === name)) return groups;
+
+  // 跟随自动选择组的实际开关，兼容上游选项改名。
+  if (!groups.some((group) => group.type === 'url-test')) return groups;
+  const options = urlTestBaseOption;
+  const fallbackName = name + '-故障转移';
+  groups[0].proxies = [...groups[0].proxies, fallbackName];
+  groups.push({ ...options, type: 'fallback', name: fallbackName, proxies });
+  return groups;
 }
 
 /**
@@ -824,16 +839,7 @@ function buildRegionGroups(filteredProxies, customProxies) {
         (generateRateGroupEnabled || !rateRegionDefinitions.includes(r)) &&
         (generateHomeGroupEnabled || !homeRegionDefinitions.includes(r)),
     )
-    .flatMap((r) => {
-      const proxies = regionGroups[r.name];
-      const groups = createRegionGroup(r.name, r.icon, proxies);
-      if (ruleOptionsEnable.生成地区自动选择组 && regionDefinitions.includes(r)) {
-        const fallbackName = `${r.name}-故障转移`;
-        groups[0].proxies.push(fallbackName);
-        groups.push({ ...urlTestBaseOption, type: 'fallback', name: fallbackName, proxies });
-      }
-      return groups;
-    });
+    .flatMap((r) => createRegionGroup(r.name, r.icon, regionGroups[r.name]));
 
   if (otherProxies.length > 0) {
     generatedRegionGroups.push(...createRegionGroup('其他节点', `${iconBaseUrl}WorldMap.svg`, otherProxies));
