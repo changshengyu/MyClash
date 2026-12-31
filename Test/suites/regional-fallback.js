@@ -2,15 +2,22 @@
 
 const { withOptions } = require('../lib/options');
 
+const settings = require('../../Custom/settings.json');
+const selected = require('../../Custom/source.json').regions;
+const regions = (selected.length ? selected : Object.keys(settings.regions)).map((code) => settings.regions[code].name);
+
 // 单独维护本仓库的故障转移用例，避免同步上游 Smart 测试时被覆盖。
 function runRegionalFallbackTests(h, api, fx, script) {
   h.section('集成测试 · 地区故障转移');
-  h.test('16 个扩展地区均可独立匹配，保留原有韩国开关和非地区组', () => {
-    const regions = '德国 荷兰 英国 法国 韩国 加拿大 澳大利亚 瑞士 瑞典 芬兰 波兰 意大利 西班牙 印度 挪威 爱尔兰'.split(
-      ' ',
+  const checkDE = regions.includes('德国');
+  h.test('所选地区均可独立匹配，保留上游开关和非地区组', () => {
+    if (regions.includes('韩国')) {
+      h.assertEqual(api.ruleOptionsEnable.韩国, !script.meta.regions.includes('韩国'), '韩国开关默认值');
+    }
+    const enabled = Object.fromEntries(
+      regions.filter((name) => script.meta.regions.includes(name)).map((name) => [name, true]),
     );
-    h.assertEqual(api.ruleOptionsEnable.韩国, !script.meta.regions.includes('韩国'), '韩国开关默认值');
-    withOptions(api, { 韩国: true }, () => {
+    withOptions(api, enabled, () => {
       const sub = fx.minimalSubscription();
       for (const name of [...regions, '低倍率节点 0.2x', '高倍率节点 3x', '家宽节点', '其他线路']) {
         sub.proxies.push({ ...sub.proxies[0], name: name + ' Z' });
@@ -31,12 +38,12 @@ function runRegionalFallbackTests(h, api, fx, script) {
     });
   });
 
-  h.test('默认保留地区故障转移与三条唯一的 DIRECT 规则', () => {
+  h.test('默认保留地区故障转移且 DIRECT 规则不重复', () => {
     const sub = fx.minimalSubscription();
     sub.proxies.push({ ...sub.proxies[0], name: '德国 Z' }, { ...sub.proxies[0], name: '香港 家宽 01' });
     const out = api.main(sub);
     const groups = new Map(out['proxy-groups'].map((g) => [g.name, g]));
-    for (const region of ['香港', '德国']) {
+    for (const region of checkDE ? ['香港', '德国'] : ['香港']) {
       const fallback = `${region}-故障转移`;
       const parent = groups.get(region);
       h.assertEqual(parent.proxies.at(-1), fallback, '故障转移应在手动节点之后');
@@ -49,11 +56,7 @@ function runRegionalFallbackTests(h, api, fx, script) {
       }
     }
     h.assert(groups.has('家宽节点') && !groups.has('家宽节点-故障转移'), '家宽组应沿用上游逻辑');
-    for (const rule of [
-      'DOMAIN-SUFFIX,yuchsh.top,DIRECT',
-      'DOMAIN,prts.maa.plus,DIRECT',
-      'DOMAIN-SUFFIX,lumina.lumina00001.com,DIRECT',
-    ]) {
+    for (const rule of settings.direct) {
       h.assertEqual(out.rules.filter((item) => item === rule).length, 1, rule);
     }
   });
@@ -64,8 +67,10 @@ function runRegionalFallbackTests(h, api, fx, script) {
   const smartModes = script.meta.smart ? [true, false] : [false];
   for (const smart of smartModes) {
     for (const auto of [true, false]) {
-      const options = { 生成地区自动选择组: auto };
-      if (script.meta.smart) options.生成地区智能选择组 = smart;
+      const autoKey = '生成节点自动选择组' in api.ruleOptionsEnable ? '生成节点自动选择组' : '生成地区自动选择组';
+      const smartKey = '生成节点智能选择组' in api.ruleOptionsEnable ? '生成节点智能选择组' : '生成地区智能选择组';
+      const options = { [autoKey]: auto };
+      if (script.meta.smart) options[smartKey] = smart;
       h.test(`内置和扩展地区保持订阅顺序（自动选择=${auto}，Smart=${smart}）`, () =>
         withOptions(api, options, () => {
           const sub = fx.minimalSubscription();
@@ -75,7 +80,7 @@ function runRegionalFallbackTests(h, api, fx, script) {
           h.assertEqual(byName.size, groups.length, '策略组名称不能重复');
           for (const [region, nodes] of [
             ['香港', ['🇭🇰 香港 A', '🇭🇰 香港 Z']],
-            ['德国', ['🇩🇪 德国 Z', '🇩🇪 德国 A']],
+            ...(checkDE ? [['德国', ['🇩🇪 德国 Z', '🇩🇪 德国 A']]] : []),
           ]) {
             const choices = [];
             for (const [suffix, type, enabled] of [
