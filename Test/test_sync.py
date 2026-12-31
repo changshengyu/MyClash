@@ -50,15 +50,27 @@ class SyncTest(unittest.TestCase):
                     if name == 'Script/Script.js':
                         self.assertNotIn("name: '德国'", source)
                     self.assertEqual(source.count("name: '英国'"), 1)
-                    if name in build.ACTIVE:
-                        raw = build.git('show', f'{self.ref}:{name}')
-                        if "英国: false," in raw:
-                            self.assertNotIn('英国: true,', source)
-                            self.assertEqual(source.count('英国: false,'), 1)
                 else:
                     if name in build.ARCHIVE:
                         self.assertNotIn('DE_filter:', source)
                     self.assertIn('GB_filter:', source)
+
+    def test_full_defaults_survive_subset_sync(self):
+        settings = json.loads((ROOT / 'Custom/settings.json').read_text())
+        enabled = [settings['regions'][code]['name'] for code in settings['fullEnabledRegions']]
+        files = build.generate(self.ref, self.regions[0]['code'])
+        for path in ('Script/mihomoScript.js', 'Script/concordScript.js'):
+            for source in (self.output[path], files[path]):
+                for name in enabled:
+                    with self.subTest(path=path, region=name):
+                        self.assertEqual(source.count(f"name: '{name}'"), 1)
+                        self.assertEqual(source.count(f'{name}: true,'), 1)
+                        self.assertNotIn(f'{name}: false,', source)
+        for path in ('Script/mihomoScriptLite.js', 'Script/concordScriptLite.js', 'Script/Script.js'):
+            original = build.git('show', f'{build.ARCHIVE.get(path, self.ref)}:{path}')
+            for name in enabled:
+                if name != self.regions[0]['name'] and f"name: '{name}'" not in original:
+                    self.assertNotIn(f"name: '{name}'", files[path])
 
     def test_legacy_entrypoint(self):
         # 旧路径不在上游 Node/QuickJS 的四个脚本列表中，单独执行。
@@ -102,6 +114,9 @@ class SyncTest(unittest.TestCase):
           const output = customize(source, data);
           assert(output.includes(table));
           assert(output.includes('英国:false'));
+          const forced = {direct:[], regions:[{name:'英国',enableFull:true}]};
+          assert(customize(source, forced).includes('英国:true'));
+          assert.throws(() => customize(source.replace('英国:false','英国:getDefault()'), forced), /布尔值/);
           assert(output.includes('renamed.some('));
           assert.throws(() => customize(output, data), /故障转移/);
           assert.throws(() => customize(source + table.replace('renamed','second'), data), /地区表/);

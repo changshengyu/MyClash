@@ -1296,7 +1296,9 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
   }
   // 新增地区组与默认关闭分流组仅全量版脚本包含
   if (script.meta.regions.includes('英国')) {
-    h.test('英国/法国/加拿大/澳大利亚/俄罗斯/印度/马来西亚地区组：默认关闭，开启后按节点生成', () => {
+    h.test('全量版地区组遵循个人默认设置，手动关闭后节点归入其他节点', () => {
+      const settings = require('../../Custom/settings.json');
+      const defaults = new Set(settings.fullEnabledRegions.map((code) => settings.regions[code].name));
       const regions = [
         ['英国', '🇬🇧 英国 01', 'uk.example.com'],
         ['法国', '🇫🇷 法国 01', 'fr.example.com'],
@@ -1322,12 +1324,25 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
       };
       let out = build();
       for (const [groupName, nodeName] of regions) {
-        h.assert(!groupByName(out['proxy-groups'], groupName), `默认不应生成${groupName}组`);
-        h.assert(
-          groupByName(out['proxy-groups'], '其他节点').proxies.includes(nodeName),
-          `关闭的${groupName}节点应归入其他节点`,
-        );
+        const enabled = defaults.has(groupName);
+        const groups = out['proxy-groups'];
+        const group = groupByName(groups, groupName);
+        h.assertEqual(api.ruleOptionsEnable[groupName], enabled, groupName);
+        h.assertEqual(!!group, enabled, groupName);
+        h.assertEqual(groupByName(groups, '其他节点').proxies.includes(nodeName), !enabled, nodeName);
+        if (enabled) {
+          h.assert(group.proxies.includes(nodeName), nodeName);
+          h.assert(groupByName(groups, '默认代理').proxies.includes(groupName), groupName);
+          h.assert(groupByName(groups, groupName + '-故障转移').proxies.includes(nodeName), nodeName);
+        }
       }
+      withOptions(api, Object.fromEntries(regions.map(([groupName]) => [groupName, false])), () => {
+        const groups = build()['proxy-groups'];
+        for (const [groupName, nodeName] of regions) {
+          h.assert(!groupByName(groups, groupName), `关闭后不应生成${groupName}组`);
+          h.assert(groupByName(groups, '其他节点').proxies.includes(nodeName), nodeName);
+        }
+      });
       withOptions(api, Object.fromEntries(regions.map(([groupName]) => [groupName, true])), () => {
         out = build();
         for (const [groupName, nodeName] of regions) {

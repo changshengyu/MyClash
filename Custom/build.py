@@ -26,7 +26,7 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True, encoding='utf-8')
 
 
-def load_settings(codes=''):
+def load_settings(codes='', *, full=False):
     settings = json.loads((CUSTOM / 'settings.json').read_text(encoding='utf-8'))
     direct = settings['direct']
     if len(set(direct)) != len(direct) or not all(r.endswith(',DIRECT') for r in direct):
@@ -35,6 +35,11 @@ def load_settings(codes=''):
     requested = list(dict.fromkeys(c.strip().upper() for c in codes.split(',') if c.strip())) if codes.strip() else list(table)
     if not requested or set(requested) - table.keys():
         raise ValueError(f'请指定有效地区代码，可选：{", ".join(table)}')
+    enabled = settings['fullEnabledRegions'] if full else []
+    if not isinstance(enabled, list) or set(enabled) - table.keys():
+        raise ValueError('fullEnabledRegions 必须是 regions 中的地区代码列表')
+    # 手动指定其他地区子集时，全量版仍然保留个人指定的默认地区。
+    requested.extend(code for code in enabled if code not in requested)
     regions = []
     for code in requested:
         r = table[code]
@@ -48,7 +53,8 @@ def load_settings(codes=''):
         if code == 'GB':
             # JS 支持 GB01，但排除 1.5 GB、100GB 等容量。
             js = terms + r'(?<![A-Za-z])UK(?![A-Za-z])|(?:^|[^\d\s])\s*(?<![A-Za-z])GBR?(?![A-Za-z])'
-        regions.append(dict(code=code, name=r['name'], flag=flag, pattern=pattern, exclude=settings['exclude'],
+        regions.append(dict(code=code, name=r['name'], enableFull=code in enabled,
+                            flag=flag, pattern=pattern, exclude=settings['exclude'],
                             jsPattern=f"^(?!.*(?:{settings['exclude']})).*(?:{js})",
                             icon='https://fastly.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/' + filename))
     return direct, regions
@@ -67,7 +73,8 @@ def generate(ref, codes=''):
                 files[name] = config_yaml.customize(text, peer, direct, regions)
             except Exception as exc:
                 raise ValueError(f'{name}: {exc}') from exc
-    payload = dict(direct=direct, regions=regions, files=files)
+    _, full_regions = load_settings(codes, full=True)
+    payload = dict(direct=direct, regions=regions, fullRegions=full_regions, files=files)
     result = subprocess.run(['node', 'Custom/build-js.cjs'], input=json.dumps(payload),
                             text=True, cwd=ROOT, stdout=subprocess.PIPE, check=True)
     output = json.loads(result.stdout)

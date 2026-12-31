@@ -5,6 +5,7 @@
     "DOMAIN,prts.maa.plus,DIRECT"
   ],
   "exclude": "到期|已用|总量|流量|剩余|过期|有效期|订阅|套餐|客服|官网|通知|公告|充值|续费|工单|重置|更新订阅|expire|traffic|subscription",
+  "fullEnabledRegions": ["GB", "FR", "CA", "AU", "IN"],
   "regions": {
     "DE": {
       "name": "德国",

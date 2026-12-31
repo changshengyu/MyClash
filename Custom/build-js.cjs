@@ -105,6 +105,13 @@ function customize(source, { direct, regions }) {
   const rules = direct.filter((rule) => !prefix.elements.some((e) => e?.value === rule));
   const next = legacy ? null : entries.find((e) => value(e, 'type') !== 'region');
   const edits = [];
+  // 只覆盖个人指定的布尔值，保留原来的位置和注释。缺少的开关由 switches 统一补齐。
+  for (const region of regions.filter((r) => r.enableFull)) {
+    const prop = options.properties.find((p) => key(p) === region.name);
+    if (!prop) continue;
+    if (prop.value?.type !== 'BooleanLiteral') throw new Error(`${region.name} 的地区开关不是布尔值`);
+    edits.push([prop.value.start, prop.value.end, 'true']);
+  }
   function insert(list, items, before) {
     if (!items.length) return;
     const pos = before?.start ?? list.end - 1;
@@ -135,7 +142,9 @@ async function build() {
   const config = await prettier.resolveConfig('Script/mihomoScript.js');
   for (const [file, source] of Object.entries(input.files)) {
     try {
-      const code = file.endsWith('.js') ? customize(source, input) : source;
+      const full = file === 'Script/mihomoScript.js' || file === 'Script/concordScript.js';
+      const regions = full ? input.fullRegions : input.regions;
+      const code = file.endsWith('.js') ? customize(source, { direct: input.direct, regions }) : source;
       input.files[file] = await prettier.format(code, { ...config, filepath: file });
     } catch (err) {
       throw new Error(`${file}: ${err.message}`, { cause: err });
