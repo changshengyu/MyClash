@@ -1,6 +1,6 @@
 'use strict';
 
-// 使用项目已有的 Prettier 解析器，只改声明节点和工厂入口，不依赖 flatMap 写法、缩进或参数名。
+// 使用项目已有的 Prettier 解析器，只改声明节点和工厂入口，不依赖 flatMap 写法或缩进；新增工厂参数需明确识别。
 const { babel } = require('prettier/plugins/babel').parsers;
 const prettier = require('prettier');
 const { text } = require('node:stream/consumers');
@@ -19,14 +19,17 @@ function value(obj, name) {
 }
 
 // 在上游工厂返回后补充地区子组，不改变上游的节点归类、Smart 或手动组顺序。
-function fallbackWrapper(factory, table, legacy, smart) {
+function fallbackWrapper(factory, table, legacy, smart, hasSuffix) {
+  // 新版 mihomo 传入配置名称后缀；旧版与 Concord 仍是三参数工厂。
+  const suffixParam = hasSuffix ? ", nodeGroupNameSuffix = ''" : '';
+  const suffixArg = hasSuffix ? ', nodeGroupNameSuffix' : '';
   const isRegion = legacy ? 'entry.name === name' : "entry.type === 'region' && entry.name === name";
   const strategy = smart
     ? `
       if (ruleOptionsEnable.生成地区自动选择组 === false) return groups;
       const options = { ...smartBaseOption, icon: \`\${iconBaseUrl}Auto.svg\` };
       if (ruleOptionsEnable.生成地区自动选择组) {
-        const autoName = name + '-自动选择';
+        const autoName = groups[0].name + '-自动选择';
         groups[0].proxies = [autoName, ...groups[0].proxies];
         groups.splice(1, 0, { ...options, type: 'url-test', name: autoName, proxies });
       }`
@@ -36,11 +39,12 @@ function fallbackWrapper(factory, table, legacy, smart) {
       const options = urlTestBaseOption;`;
   return `
     // 个人定制由 Custom/build-js.cjs 生成。
-    function ${factory}(name, icon, proxies) {
-      const groups = createUpstreamGroup(name, icon, proxies);
+    function ${factory}(name, icon, proxies${suffixParam}) {
+      const groups = createUpstreamGroup(name, icon, proxies${suffixArg});
       if (!${table}.some((entry) => ${isRegion})) return groups;
       ${strategy}
-      const fallbackName = name + '-故障转移';
+      // 使用工厂实际返回的名称，而地区表匹配仍使用原始地区名。
+      const fallbackName = groups[0].name + '-故障转移';
       groups[0].proxies = [...groups[0].proxies, fallbackName];
       groups.push({ ...options, type: 'fallback', name: fallbackName, proxies });
       return groups;
@@ -74,7 +78,12 @@ function customize(source, { direct, regions }) {
     ),
     '节点组工厂',
   );
-  if (factory.params.length !== 3 || /\bcreateUpstreamGroup\b|-故障转移/.test(source)) {
+  const hasSuffix = factory.params.length === 4 && factory.params[3].name === 'nodeGroupNameSuffix';
+  if (
+    !factory.params.every((param) => param.type === 'Identifier') ||
+    (factory.params.length !== 3 && !hasSuffix) ||
+    /\bcreateUpstreamGroup\b|-故障转移/.test(source)
+  ) {
     throw new Error('工厂参数已变化或输入包含故障转移，请检查上游原始文件');
   }
   const smart = vars.some((v) => v.id.name === 'smartBaseOption');
@@ -130,7 +139,7 @@ function customize(source, { direct, regions }) {
   );
   insert(table.init, objects, next);
   edits.push([factory.id.start, factory.id.end, 'createUpstreamGroup']);
-  edits.push([factory.end, factory.end, fallbackWrapper(factory.id.name, table.id.name, legacy, smart)]);
+  edits.push([factory.end, factory.end, fallbackWrapper(factory.id.name, table.id.name, legacy, smart, hasSuffix)]);
   for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0])) {
     source = source.slice(0, start) + text + source.slice(end);
   }

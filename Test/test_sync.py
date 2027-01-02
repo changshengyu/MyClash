@@ -28,7 +28,7 @@ class SyncTest(unittest.TestCase):
                 for rule in self.direct:
                     self.assertEqual(source.count(rule), 1)
                 if path.endswith('.js'):
-                    self.assertEqual(source.count("name + '-故障转移'"), 1)
+                    self.assertEqual(source.count("groups[0].name + '-故障转移'"), 1)
                     for region in self.regions:
                         self.assertEqual(source.count(f"name: '{region['name']}'"), 1)
 
@@ -121,6 +121,12 @@ class SyncTest(unittest.TestCase):
           assert.throws(() => customize(output, data), /故障转移/);
           assert.throws(() => customize(source + table.replace('renamed','second'), data), /地区表/);
           assert.throws(() => customize(source.replace('a,b,c','a,b'), data), /工厂参数/);
+          const newSource = source.replace('a,b,c', 'a,b,c,nodeGroupNameSuffix');
+          const newOutput = customize(newSource, data);
+          assert(newOutput.includes('createUpstreamGroup(name, icon, proxies, nodeGroupNameSuffix)'));
+          assert(newOutput.includes("groups[0].name + '-故障转移'"));
+          assert.throws(() => customize(source.replace('a,b,c','a,b,c,unknown'), data), /工厂参数/);
+          assert.throws(() => customize(source.replace('a,b,c','a,b,c,nodeGroupNameSuffix,unknown'), data), /工厂参数/);
           assert.throws(() => customize(source.replace('英国:false','英国:true,英国:false'), data), /开关重复/);
           assert.throws(() => customize(source.replace("type:'region'", "type:'region'},{name:'英国',type:'home'"), data), /冲突/);
         """], cwd=ROOT, check=True)

@@ -798,7 +798,8 @@ function createRegionGroup(name, icon, proxies) {
   // 跟随自动选择组的实际开关，兼容上游选项改名。
   if (!groups.some((group) => group.type === 'url-test')) return groups;
   const options = urlTestBaseOption;
-  const fallbackName = name + '-故障转移';
+  // 使用工厂实际返回的名称，而地区表匹配仍使用原始地区名。
+  const fallbackName = groups[0].name + '-故障转移';
   groups[0].proxies = [...groups[0].proxies, fallbackName];
   groups.push({ ...options, type: 'fallback', name: fallbackName, proxies });
   return groups;
